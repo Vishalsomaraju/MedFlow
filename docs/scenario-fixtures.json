@@ -1,0 +1,355 @@
+{
+  "schemaVersion": "1.0.0",
+  "simulatedDataDisclaimer": "All facilities, medicines, batches, histories, routes, and expected outcomes are simulated illustrative fixtures for deterministic testing. Not live clinical or operational data.",
+  "referenceDate": "2026-01-15",
+  "currency": "USD",
+  "policyDefaults": {
+    "emaAlpha": 0.35,
+    "shortHistoryThresholdDays": 7,
+    "stockoutCriticalFloorDays": 4,
+    "stockoutCriticalLeadTimeFactor": 0.7,
+    "stockoutWarningBufferDays": 3,
+    "stockoutWatchBufferDays": 10,
+    "donorSafetyBufferDays": 7,
+    "redistributionTargetBufferDays": 10,
+    "handlingBufferHours": 24,
+    "minPostHandlingShelfLifeDays": 2,
+    "arrivalSafetyMarginDays": 1,
+    "minTransferUnits": 1,
+    "procurementSafetyStockDays": 5,
+    "procurementTargetCoverageDays": 21
+  },
+  "scenarios": {
+    "benchmark": {
+      "id": "benchmark",
+      "name": "Canonical 3-Facility Benchmark (Simulated)",
+      "isSimulated": true,
+      "referenceDate": "2026-01-15",
+      "currency": "USD",
+      "facilities": [
+        { "id": "FAC-A", "name": "Facility A — Metro General (Simulated)", "region": "Central District", "hasColdChain": true, "x": 110, "y": 130 },
+        { "id": "FAC-B", "name": "Facility B — Northside Medical (Simulated)", "region": "North Corridor", "hasColdChain": true, "x": 250, "y": 55 },
+        { "id": "FAC-C", "name": "Facility C — Eastview Clinic (Simulated)", "region": "East Sector", "hasColdChain": true, "x": 380, "y": 155 }
+      ],
+      "medicines": [
+        { "id": "MED-X", "name": "Medicine X (Simulated IV Antibiotic)", "strength": "1 g", "dosageForm": "IV Vial", "unit": "vials", "storageRequirement": "refrigerated", "leadTimeDays": 6, "unitCost": 28 },
+        { "id": "MED-Y", "name": "Medicine Y (Simulated Glycemic Regulator)", "strength": "100 IU/mL", "dosageForm": "Prefilled Pen", "unit": "pens", "storageRequirement": "refrigerated", "leadTimeDays": 5, "unitCost": 35 },
+        { "id": "MED-Z", "name": "Medicine Z (Simulated Vasopressor)", "strength": "1 mg/mL", "dosageForm": "Ampoule", "unit": "ampoules", "storageRequirement": "ambient", "leadTimeDays": 7, "unitCost": 42 }
+      ],
+      "routes": [
+        { "fromFacilityId": "FAC-B", "toFacilityId": "FAC-A", "transitHours": 6, "maxCapacityUnits": 80, "supportsColdChain": true, "transferCost": 35 },
+        { "fromFacilityId": "FAC-A", "toFacilityId": "FAC-B", "transitHours": 6, "maxCapacityUnits": 80, "supportsColdChain": true, "transferCost": 35 },
+        { "fromFacilityId": "FAC-C", "toFacilityId": "FAC-A", "transitHours": 12, "maxCapacityUnits": 70, "supportsColdChain": true, "transferCost": 48 },
+        { "fromFacilityId": "FAC-A", "toFacilityId": "FAC-C", "transitHours": 12, "maxCapacityUnits": 70, "supportsColdChain": true, "transferCost": 48 },
+        { "fromFacilityId": "FAC-C", "toFacilityId": "FAC-B", "transitHours": 9, "maxCapacityUnits": 20, "supportsColdChain": true, "transferCost": 42 },
+        { "fromFacilityId": "FAC-B", "toFacilityId": "FAC-C", "transitHours": 9, "maxCapacityUnits": 75, "supportsColdChain": true, "transferCost": 42 }
+      ],
+      "inventory": [
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-X",
+          "dailyConsumptionHistory": [1.2, 1.3, 1.2, 1.3, 1.25, 1.25, 1.25],
+          "batches": [{ "id": "BCH-A-X01", "medicineId": "MED-X", "quantityUnits": 5, "expiryDate": "2026-03-01" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-X",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [
+            { "id": "BCH-B-X01", "medicineId": "MED-X", "quantityUnits": 60, "expiryDate": "2026-02-02" },
+            { "id": "BCH-B-X02", "medicineId": "MED-X", "quantityUnits": 40, "expiryDate": "2026-04-20" }
+          ],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-X",
+          "dailyConsumptionHistory": [1.4, 1.5, 1.6, 1.5, 1.5, 1.5, 1.5],
+          "batches": [{ "id": "BCH-C-X01", "medicineId": "MED-X", "quantityUnits": 20, "expiryDate": "2026-03-16" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-Y",
+          "dailyConsumptionHistory": [1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5],
+          "batches": [
+            { "id": "BCH-A-Y01", "medicineId": "MED-Y", "quantityUnits": 55, "expiryDate": "2026-02-04" },
+            { "id": "BCH-A-Y02", "medicineId": "MED-Y", "quantityUnits": 25, "expiryDate": "2026-05-05" }
+          ],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-Y",
+          "dailyConsumptionHistory": [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+          "batches": [{ "id": "BCH-B-Y01", "medicineId": "MED-Y", "quantityUnits": 10, "expiryDate": "2026-02-24" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-Y",
+          "dailyConsumptionHistory": [2.4, 2.5, 2.6, 2.5, 2.5, 2.5, 2.5],
+          "batches": [{ "id": "BCH-C-Y01", "medicineId": "MED-Y", "quantityUnits": 15, "expiryDate": "2026-03-11" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-Z",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [{ "id": "BCH-A-Z01", "medicineId": "MED-Z", "quantityUnits": 20, "expiryDate": "2026-03-26" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-Z",
+          "dailyConsumptionHistory": [3, 3, 3, 3, 3, 3, 3],
+          "batches": [{ "id": "BCH-B-Z01", "medicineId": "MED-Z", "quantityUnits": 15, "expiryDate": "2026-03-21" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-Z",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [
+            { "id": "BCH-C-Z01", "medicineId": "MED-Z", "quantityUnits": 70, "expiryDate": "2026-02-06" },
+            { "id": "BCH-C-Z02", "medicineId": "MED-Z", "quantityUnits": 50, "expiryDate": "2026-05-15" }
+          ],
+          "incomingReceipts": []
+        }
+      ],
+      "expectedOutcomes": {
+        "primaryShortageExample": {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-X",
+          "usableStockUnits": 5,
+          "forecastDailyDemand": 1.25,
+          "daysOfCover": 4.0,
+          "riskLevel": "Critical",
+          "forecastConfidence": "medium",
+          "reorderPointUnits": 14,
+          "targetStockUnits": 34,
+          "eligibleDonor": {
+            "facilityId": "FAC-B",
+            "batchId": "BCH-B-X01",
+            "batchQuantityUnits": 60,
+            "batchExpiryDate": "2026-02-02",
+            "daysUntilExpiry": 18,
+            "donorProtectedReserveUnits": 26,
+            "donorAvailableSurplusBefore": 74
+          },
+          "rejectedDonors": [
+            { "facilityId": "FAC-C", "reasonCode": "INSUFFICIENT_SURPLUS" }
+          ],
+          "maximumSafeTransferUnits": 15,
+          "arrivalTimingCheck": {
+            "transitHours": 6,
+            "transitDays": 0.25,
+            "handlingBufferHours": 24,
+            "handlingBufferDays": 1.0,
+            "effectiveDeliveryDays": 1.25,
+            "arrivalSafetyMarginDays": 1.0,
+            "totalRequiredWindowDays": 2.25,
+            "recipientDaysOfCover": 4.0,
+            "arrivalBeforeStockout": true,
+            "marginRemainingDays": 1.75
+          },
+          "expiryCheck": {
+            "daysUntilExpiry": 18,
+            "expiryRemainingDaysAfterHandling": 16.75,
+            "minPostHandlingShelfLifeDays": 2,
+            "passesShelfLifeCheck": true
+          },
+          "donorPostTransfer": {
+            "facilityId": "FAC-B",
+            "usableStockAfter": 85,
+            "protectedReserveUnits": 26,
+            "surplusAboveReserveAfter": 59,
+            "daysOfCoverAfter": 42.5,
+            "batchRemainingUnits": 45,
+            "expiryWastagePreventedUnits": 15
+          },
+          "procurementBeforeTransfer": {
+            "inventoryPositionUnits": 5,
+            "reorderPointUnits": 14,
+            "targetStockUnits": 34,
+            "recommendedOrderUnits": 29,
+            "estimatedOrderCost": 812
+          },
+          "procurementAfterTransfer": {
+            "inventoryPositionUnits": 20,
+            "reorderPointUnits": 14,
+            "targetStockUnits": 34,
+            "recommendedOrderUnits": 0,
+            "estimatedOrderCost": 0
+          }
+        },
+        "expectedProposals": [
+          { "sourceFacilityId": "FAC-B", "targetFacilityId": "FAC-A", "medicineId": "MED-X", "batchId": "BCH-B-X01", "transferUnits": 15 },
+          { "sourceFacilityId": "FAC-A", "targetFacilityId": "FAC-B", "medicineId": "MED-Y", "batchId": "BCH-A-Y01", "transferUnits": 28 },
+          { "sourceFacilityId": "FAC-C", "targetFacilityId": "FAC-B", "medicineId": "MED-Z", "batchId": "BCH-C-Z01", "transferUnits": 20 },
+          { "sourceFacilityId": "FAC-A", "targetFacilityId": "FAC-C", "medicineId": "MED-Y", "batchId": "BCH-A-Y01", "transferUnits": 23 },
+          { "sourceFacilityId": "FAC-C", "targetFacilityId": "FAC-A", "medicineId": "MED-Z", "batchId": "BCH-C-Z01", "transferUnits": 14 }
+        ],
+        "capacityCappedProcurementCase": {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-Z",
+          "recipientGapUnits": 36,
+          "routeMaxCapacityUnits": 20,
+          "transferUnits": 20,
+          "procurementBeforeTransfer": { "inventoryPositionUnits": 15, "reorderPointUnits": 36, "targetStockUnits": 84, "recommendedOrderUnits": 69 },
+          "procurementAfterTransfer": { "inventoryPositionUnits": 35, "reorderPointUnits": 36, "targetStockUnits": 84, "recommendedOrderUnits": 49 }
+        },
+        "networkTotals": {
+          "MED-X": 125,
+          "MED-Y": 105,
+          "MED-Z": 155
+        }
+      }
+    },
+    "regional": {
+      "id": "regional",
+      "name": "Regional Cold-Chain & Route Network (Simulated)",
+      "isSimulated": true,
+      "referenceDate": "2026-01-15",
+      "currency": "USD",
+      "facilities": [
+        { "id": "FAC-A", "name": "Metro General Hospital (Simulated)", "region": "Central", "hasColdChain": true, "x": 95, "y": 125 },
+        { "id": "FAC-B", "name": "Northside Trauma Hub (Simulated)", "region": "North", "hasColdChain": true, "x": 240, "y": 50 },
+        { "id": "FAC-C", "name": "Eastview Community Care (Simulated)", "region": "East", "hasColdChain": true, "x": 390, "y": 120 },
+        { "id": "FAC-D", "name": "Harbor Rural Pharmacy (Simulated)", "region": "South", "hasColdChain": false, "x": 245, "y": 195 }
+      ],
+      "medicines": [
+        { "id": "MED-CEF", "name": "Ceftriaxone (Simulated)", "strength": "1 g", "dosageForm": "IV Vial", "unit": "vials", "storageRequirement": "ambient", "leadTimeDays": 5, "unitCost": 18 },
+        { "id": "MED-INS", "name": "Insulin Glargine (Simulated)", "strength": "100 IU/mL", "dosageForm": "Prefilled Pen", "unit": "pens", "storageRequirement": "refrigerated", "leadTimeDays": 7, "unitCost": 44 },
+        { "id": "MED-EPI", "name": "Epinephrine (Simulated)", "strength": "1 mg/mL", "dosageForm": "Ampoule", "unit": "ampoules", "storageRequirement": "ambient", "leadTimeDays": 4, "unitCost": 26 }
+      ],
+      "routes": [
+        { "fromFacilityId": "FAC-A", "toFacilityId": "FAC-B", "transitHours": 6, "maxCapacityUnits": 80, "supportsColdChain": true, "transferCost": 35 },
+        { "fromFacilityId": "FAC-B", "toFacilityId": "FAC-A", "transitHours": 6, "maxCapacityUnits": 80, "supportsColdChain": true, "transferCost": 35 },
+        { "fromFacilityId": "FAC-A", "toFacilityId": "FAC-C", "transitHours": 12, "maxCapacityUnits": 70, "supportsColdChain": true, "transferCost": 48 },
+        { "fromFacilityId": "FAC-C", "toFacilityId": "FAC-B", "transitHours": 12, "maxCapacityUnits": 75, "supportsColdChain": false, "transferCost": 42 },
+        { "fromFacilityId": "FAC-B", "toFacilityId": "FAC-C", "transitHours": 9, "maxCapacityUnits": 75, "supportsColdChain": true, "transferCost": 42 },
+        { "fromFacilityId": "FAC-B", "toFacilityId": "FAC-D", "transitHours": 12, "maxCapacityUnits": 20, "supportsColdChain": false, "transferCost": 65 },
+        { "fromFacilityId": "FAC-C", "toFacilityId": "FAC-D", "transitHours": 60, "maxCapacityUnits": 60, "supportsColdChain": false, "transferCost": 55 }
+      ],
+      "inventory": [
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-CEF",
+          "dailyConsumptionHistory": [4, 4, 4, 4, 4, 4, 4],
+          "batches": [{ "id": "BCH-M-CEF-1", "medicineId": "MED-CEF", "quantityUnits": 12, "expiryDate": "2026-03-06" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-CEF",
+          "dailyConsumptionHistory": [3, 3, 3, 3, 3, 3, 3],
+          "batches": [
+            { "id": "BCH-N-CEF-1", "medicineId": "MED-CEF", "quantityUnits": 80, "expiryDate": "2026-01-31" },
+            { "id": "BCH-N-CEF-2", "medicineId": "MED-CEF", "quantityUnits": 60, "expiryDate": "2026-04-25" }
+          ],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-CEF",
+          "dailyConsumptionHistory": [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+          "batches": [{ "id": "BCH-E-CEF-1", "medicineId": "MED-CEF", "quantityUnits": 40, "expiryDate": "2026-03-31" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-D",
+          "medicineId": "MED-CEF",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [{ "id": "BCH-H-CEF-1", "medicineId": "MED-CEF", "quantityUnits": 8, "expiryDate": "2026-03-01" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-INS",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [
+            { "id": "BCH-M-INS-0", "medicineId": "MED-INS", "quantityUnits": 10, "expiryDate": "2026-01-17" },
+            { "id": "BCH-M-INS-1", "medicineId": "MED-INS", "quantityUnits": 55, "expiryDate": "2026-02-03" },
+            { "id": "BCH-M-INS-2", "medicineId": "MED-INS", "quantityUnits": 30, "expiryDate": "2026-04-15" }
+          ],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-INS",
+          "dailyConsumptionHistory": [3, 3, 3, 3, 3, 3, 3],
+          "batches": [{ "id": "BCH-N-INS-1", "medicineId": "MED-INS", "quantityUnits": 9, "expiryDate": "2026-02-19" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-INS",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [{ "id": "BCH-E-INS-1", "medicineId": "MED-INS", "quantityUnits": 60, "expiryDate": "2026-04-10" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-D",
+          "medicineId": "MED-INS",
+          "dailyConsumptionHistory": [1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5],
+          "batches": [],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-A",
+          "medicineId": "MED-EPI",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [{ "id": "BCH-M-EPI-1", "medicineId": "MED-EPI", "quantityUnits": 22, "expiryDate": "2026-03-16" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-B",
+          "medicineId": "MED-EPI",
+          "dailyConsumptionHistory": [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+          "batches": [{ "id": "BCH-N-EPI-1", "medicineId": "MED-EPI", "quantityUnits": 17, "expiryDate": "2026-03-06" }],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-C",
+          "medicineId": "MED-EPI",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [
+            { "id": "BCH-E-EPI-1", "medicineId": "MED-EPI", "quantityUnits": 65, "expiryDate": "2026-02-05" },
+            { "id": "BCH-E-EPI-2", "medicineId": "MED-EPI", "quantityUnits": 45, "expiryDate": "2026-05-25" }
+          ],
+          "incomingReceipts": []
+        },
+        {
+          "facilityId": "FAC-D",
+          "medicineId": "MED-EPI",
+          "dailyConsumptionHistory": [2, 2, 2, 2, 2, 2, 2],
+          "batches": [{ "id": "BCH-H-EPI-1", "medicineId": "MED-EPI", "quantityUnits": 6, "expiryDate": "2026-02-24" }],
+          "incomingReceipts": []
+        }
+      ],
+      "expectedOutcomes": {
+        "expectedProposals": [
+          { "sourceFacilityId": "FAC-B", "targetFacilityId": "FAC-A", "medicineId": "MED-CEF", "batchId": "BCH-N-CEF-1", "transferUnits": 48 },
+          { "sourceFacilityId": "FAC-A", "targetFacilityId": "FAC-B", "medicineId": "MED-INS", "batchId": "BCH-M-INS-1", "transferUnits": 42 },
+          { "sourceFacilityId": "FAC-B", "targetFacilityId": "FAC-D", "medicineId": "MED-CEF", "batchId": "BCH-N-CEF-1", "transferUnits": 20 },
+          { "sourceFacilityId": "FAC-C", "targetFacilityId": "FAC-B", "medicineId": "MED-EPI", "batchId": "BCH-E-EPI-1", "transferUnits": 18 }
+        ],
+        "expectedSafetyRejections": [
+          { "targetFacilityId": "FAC-D", "medicineId": "MED-INS", "sourceFacilityId": "FAC-A", "reasonCode": "TARGET_STORAGE_UNAVAILABLE" },
+          { "targetFacilityId": "FAC-B", "medicineId": "MED-INS", "sourceFacilityId": "FAC-C", "reasonCode": "COLD_CHAIN_UNSUPPORTED" },
+          { "targetFacilityId": "FAC-B", "medicineId": "MED-INS", "sourceFacilityId": "FAC-A", "batchId": "BCH-M-INS-0", "reasonCode": "BATCH_EXPIRES_BEFORE_ARRIVAL" },
+          { "targetFacilityId": "FAC-D", "medicineId": "MED-EPI", "sourceFacilityId": "FAC-C", "reasonCode": "ARRIVAL_AFTER_STOCKOUT" },
+          { "targetFacilityId": "FAC-D", "medicineId": "MED-EPI", "sourceFacilityId": "FAC-A", "reasonCode": "INSUFFICIENT_SURPLUS" },
+          { "targetFacilityId": "FAC-A", "medicineId": "MED-CEF", "sourceFacilityId": "FAC-C", "reasonCode": "NO_ROUTE" }
+        ],
+        "networkTotals": {
+          "MED-CEF": 200,
+          "MED-INS": 164,
+          "MED-EPI": 155
+        }
+      }
+    }
+  }
+}
