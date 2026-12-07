@@ -15,11 +15,17 @@ export function App() {
     evaluation,
     proposals,
     recoveryNotice,
+    storageWarning,
     feedback,
     switchScenario,
     resetScenario,
     performTransferAction,
+    simulateShipment,
+    advanceDate,
+    simulateConsumption,
+    addDemandObservation,
     dismissRecoveryNotice,
+    dismissStorageWarning,
     dismissFeedback,
   } = useScenarioSimulation();
 
@@ -44,6 +50,8 @@ export function App() {
       }}
       recoveryNotice={recoveryNotice}
       onDismissRecoveryNotice={dismissRecoveryNotice}
+      storageWarning={storageWarning}
+      onDismissStorageWarning={dismissStorageWarning}
       feedback={feedback}
       onDismissFeedback={dismissFeedback}
       urgentCount={urgentCount}
@@ -60,7 +68,15 @@ export function App() {
         />
       )}
 
-      {activeDestination === 'facilities' && <FacilitiesView evaluation={evaluation} />}
+      {activeDestination === 'facilities' && (
+        <FacilitiesView
+          evaluation={evaluation}
+          onSimulateShipment={simulateShipment}
+          onAdvanceDate={advanceDate}
+          onSimulateConsumption={simulateConsumption}
+          onAddDemandObservation={addDemandObservation}
+        />
+      )}
 
       {activeDestination === 'medicines' && <MedicinesView evaluation={evaluation} />}
 

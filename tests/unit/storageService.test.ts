@@ -1,70 +1,220 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BENCHMARK_SCENARIO } from '@/lib/constants/benchmarkScenario';
-import { recomputeNetworkState } from '@/lib/compute/transferLifecycle';
+import type { ScenarioDataset } from '@shared/contracts/domain';
 import { DEFAULT_SUPPLY_POLICY } from '@shared/contracts/policy';
+import { applyTransferAction, recomputeNetworkState, restoreScenarioWithOverrides } from '@/lib/compute/transferLifecycle';
+import { BENCHMARK_SCENARIO } from '@/lib/constants/benchmarkScenario';
 import {
   clearSimulationState,
   loadSimulationState,
   saveSimulationState,
 } from '@/services/storageService';
 
-describe('storageService', () => {
+describe('storageService & scenario-derived restoration (Priority One)', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it('persists and reloads valid simulation snapshots under versioned keys', () => {
+  it('persists minimal v2 overrides and restores regenerated approved/dispatched/rejected proposals faithfully', () => {
     const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
-    saveSimulationState('benchmark', initial.scenario, initial.redistribution.proposals);
+    const p1 = initial.redistribution.proposals[0]!;
+    const approved = applyTransferAction(initial.scenario, initial.redistribution.proposals, p1.id, 'approve');
+    expect(approved.ok).toBe(true);
+    if (!approved.ok) return;
+
+    const saved = saveSimulationState('benchmark', approved.evaluation.scenario, approved.proposals);
+    expect(saved.ok).toBe(true);
+
+    const rawStored = JSON.parse(window.localStorage.getItem('medflow:simulation:v2:benchmark')!) as Record<string, unknown>;
+    expect(rawStored['schemaVersion']).toBe(2);
+    expect(rawStored['proposalOverrides']).toEqual([{ id: p1.id, status: 'approved', scenarioVersion: 1 }]);
+    expect(rawStored['proposals']).toBeUndefined();
 
     const loaded = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
     expect(loaded.recoveredFromError).toBe(false);
-    expect(loaded.scenario.id).toBe('benchmark');
-    expect(loaded.carriedProposals).toHaveLength(5);
+    const restored = restoreScenarioWithOverrides(loaded.scenario, loaded.proposalOverrides, DEFAULT_SUPPLY_POLICY);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.evaluation.redistribution.proposals.find((p) => p.id === p1.id)?.status).toBe('approved');
+    const facAProc = restored.evaluation.procurement.recommendations.find((r) => r.facilityId === 'FAC-A' && r.medicineId === 'MED-X');
+    expect(facAProc?.recommendedOrderUnits).toBe(0);
   });
 
-  it('recovers cleanly to bundled scenario on corrupt JSON or invalid schema in localStorage', () => {
-    window.localStorage.setItem('medflow:simulation:v1:benchmark', '{corrupt-json');
+  it('keeps received transfer batch provenance and expiry reflected in batch inventory after reload', () => {
+    const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const medXProposal = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-B' && p.targetFacilityId === 'FAC-A' && p.medicineId === 'MED-X',
+    )!;
+    const app = applyTransferAction(initial.scenario, initial.redistribution.proposals, medXProposal.id, 'approve');
+    if (!app.ok) return;
+    const rec = applyTransferAction(app.evaluation.scenario, app.proposals, medXProposal.id, 'receive');
+    expect(rec.ok).toBe(true);
+    if (!rec.ok) return;
+
+    saveSimulationState('benchmark', rec.evaluation.scenario, rec.proposals);
+    const loaded = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
+    expect(loaded.recoveredFromError).toBe(false);
+    expect(loaded.scenario.version).toBe(2);
+    expect(loaded.proposalOverrides).toEqual([]);
+
+    const restored = restoreScenarioWithOverrides(loaded.scenario, loaded.proposalOverrides, DEFAULT_SUPPLY_POLICY);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    const facAInv = restored.evaluation.scenario.inventory.find((r) => r.facilityId === 'FAC-A' && r.medicineId === 'MED-X')!;
+    expect(facAInv.batches).toContainEqual({
+      id: 'BCH-B-X01',
+      medicineId: 'MED-X',
+      quantityUnits: 15,
+      expiryDate: '2026-02-02',
+    });
+    const facAStockout = restored.evaluation.stockouts.find((s) => s.facilityId === 'FAC-A' && s.medicineId === 'MED-X')!;
+    expect(facAStockout.usableStockUnits).toBe(20);
+  });
+
+  it('rejects corrupt JSON, older v1 schemas, illegal override fields/statuses, duplicate IDs, and stale versions', () => {
+    window.localStorage.setItem('medflow:simulation:v2:benchmark', '{corrupt-json');
     const fromCorrupt = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
     expect(fromCorrupt.recoveredFromError).toBe(true);
     expect(fromCorrupt.recoveryReason).toMatch(/Corrupt saved simulation JSON/i);
-    expect(fromCorrupt.scenario).toEqual(BENCHMARK_SCENARIO);
 
+    // Older v1 schema under legacy key is cleared cleanly without silent reinterpretation
+    window.localStorage.setItem('medflow:simulation:v1:benchmark', JSON.stringify({ schemaVersion: 1, scenarioId: 'benchmark' }));
+    const fromLegacyKey = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
+    expect(fromLegacyKey.recoveredFromError).toBe(true);
+    expect(fromLegacyKey.recoveryReason).toMatch(/Older v1 simulation storage schema/i);
+
+    // Older schemaVersion: 1 inside v2 key or injected legacy proposals[] field rejected
     window.localStorage.setItem(
-      'medflow:simulation:v1:benchmark',
-      JSON.stringify({ schemaVersion: 1, scenarioId: 'benchmark', scenario: { id: 'wrong' }, proposals: [] }),
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({ schemaVersion: 1, scenarioId: 'benchmark', scenario: BENCHMARK_SCENARIO, proposalOverrides: [] }),
     );
-    const fromInvalid = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
-    expect(fromInvalid.recoveredFromError).toBe(true);
-    expect(fromInvalid.scenario).toEqual(BENCHMARK_SCENARIO);
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
 
-    // Reject incomplete/tampered proposal missing UI/domain fields (e.g. eligibilityReasonCodes / scoreBreakdown)
+    // Tampered full proposal object attempting to inject fabricated batch/quantity is rejected
     window.localStorage.setItem(
-      'medflow:simulation:v1:benchmark',
+      'medflow:simulation:v2:benchmark',
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         scenarioId: 'benchmark',
         scenario: BENCHMARK_SCENARIO,
-        proposals: [
-          {
-            id: 'XFER-tampered',
-            scenarioId: 'benchmark',
-            scenarioVersion: 1,
-            sourceFacilityId: 'FAC-B',
-            targetFacilityId: 'FAC-A',
-            medicineId: 'MED-X',
-            batchId: 'BCH-B-X01',
-            batchExpiryDate: '2026-02-02',
-            transferUnits: 15,
-            status: 'approved',
-          },
+        proposalOverrides: [],
+        proposals: [{ id: 'XFER-fake', transferUnits: 999 }],
+      }),
+    );
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
+
+    // Duplicate override IDs rejected
+    const p1Id = 'XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01';
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: BENCHMARK_SCENARIO,
+        proposalOverrides: [
+          { id: p1Id, status: 'approved', scenarioVersion: 1 },
+          { id: p1Id, status: 'dispatched', scenarioVersion: 1 },
         ],
       }),
     );
-    const fromTamperedProposal = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
-    expect(fromTamperedProposal.recoveredFromError).toBe(true);
-    expect(fromTamperedProposal.carriedProposals).toEqual([]);
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
+
+    // Illegal status override ('received' / 'stale') rejected
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: BENCHMARK_SCENARIO,
+        proposalOverrides: [{ id: p1Id, status: 'received', scenarioVersion: 1 }],
+      }),
+    );
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
+
+    // Stale scenarioVersion rejected
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: BENCHMARK_SCENARIO,
+        proposalOverrides: [{ id: p1Id, status: 'approved', scenarioVersion: 99 }],
+      }),
+    );
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
+
+    // Tampered batch expiry or tampered scenario batch quantity rejected
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: {
+          ...BENCHMARK_SCENARIO,
+          inventory: [
+            {
+              ...BENCHMARK_SCENARIO.inventory[0]!,
+              batches: [{ id: 'BCH-A-X01', medicineId: 'MED-X', quantityUnits: -5, expiryDate: 'bad-date' }],
+            },
+            ...BENCHMARK_SCENARIO.inventory.slice(1),
+          ],
+        },
+        proposalOverrides: [],
+      }),
+    );
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
 
     clearSimulationState('benchmark');
+  });
+
+  it('rejects unknown proposal IDs and tampered batch IDs during deterministic restoration, and prevents multi-proposal batch or reserve breaches', () => {
+    const unknownRestore = restoreScenarioWithOverrides(BENCHMARK_SCENARIO, [
+      { id: 'XFER-nonexistent-batch', status: 'approved', scenarioVersion: 1 },
+    ]);
+    expect(unknownRestore.ok).toBe(false);
+
+    // If persisted scenario batch ID was tampered, old override no longer matches regenerated proposal -> rejected cleanly
+    const tamperedBatchScenario: ScenarioDataset = {
+      ...BENCHMARK_SCENARIO,
+      inventory: BENCHMARK_SCENARIO.inventory.map((rec) =>
+        rec.facilityId === 'FAC-B' && rec.medicineId === 'MED-X'
+          ? {
+              ...rec,
+              batches: rec.batches.map((b) => (b.id === 'BCH-B-X01' ? { ...b, id: 'BCH-TAMPERED' } : b)),
+            }
+          : rec,
+      ),
+    };
+    const tamperedRestore = restoreScenarioWithOverrides(tamperedBatchScenario, [
+      { id: 'XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01', status: 'approved', scenarioVersion: 1 },
+    ]);
+    expect(tamperedRestore.ok).toBe(false);
+
+    // Multiple proposals sharing a donor batch & reserve (FAC-A MED-Y -> FAC-B & FAC-C): valid regenerated pair passes and conserves reserve/batch
+    const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const yToB = initial.redistribution.proposals.find((p) => p.targetFacilityId === 'FAC-B' && p.medicineId === 'MED-Y')!;
+    const yToC = initial.redistribution.proposals.find((p) => p.targetFacilityId === 'FAC-C' && p.medicineId === 'MED-Y')!;
+    const validMulti = restoreScenarioWithOverrides(BENCHMARK_SCENARIO, [
+      { id: yToB.id, status: 'approved', scenarioVersion: 1 },
+      { id: yToC.id, status: 'approved', scenarioVersion: 1 },
+    ]);
+    expect(validMulti.ok).toBe(true);
+
+    // Shrinking batch BCH-A-Y01 below combined 51u while holding both old IDs fails restoration (over-allocation/unknown ID blocked)
+    const shrunkBatchScenario: ScenarioDataset = {
+      ...BENCHMARK_SCENARIO,
+      inventory: BENCHMARK_SCENARIO.inventory.map((rec) =>
+        rec.facilityId === 'FAC-A' && rec.medicineId === 'MED-Y'
+          ? {
+              ...rec,
+              batches: [{ id: 'BCH-A-Y01', medicineId: 'MED-Y', quantityUnits: 29, expiryDate: '2026-02-04' }],
+            }
+          : rec,
+      ),
+    };
+    const blockedOverAlloc = restoreScenarioWithOverrides(shrunkBatchScenario, [
+      { id: yToB.id, status: 'approved', scenarioVersion: 1 },
+      { id: yToC.id, status: 'approved', scenarioVersion: 1 },
+    ]);
+    expect(blockedOverAlloc.ok).toBe(false);
   });
 });

@@ -237,12 +237,22 @@ export function DecisionsView({
                           (+{rec.inventoryPosition.approvedOrDispatchedInboundUnits} approved/in-transit)
                         </span>
                       )}
+                      {rec.inventoryPosition.committedReceiptsAfterStockoutUnits > 0 && (
+                        <span className="block text-[11px] text-sky-300">
+                          (+{rec.inventoryPosition.committedReceiptsAfterStockoutUnits} post-stockout receipt in horizon)
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-slate-300">
                       {rec.reorderPointUnits ?? 'N/A'} / {rec.targetStockUnits ?? 'N/A'}
                     </td>
                     <td className="px-3 py-2.5 font-mono font-semibold text-white">
                       {rec.recommendedOrderUnits} {rec.unit}
+                      {rec.bridgeShortage.required && (
+                        <span className="block text-[11px] font-normal text-amber-300">
+                          Bridge {rec.bridgeShortage.bridgeUnits} {rec.unit} before arrival
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-slate-200">
                       {rec.orderByDays === null ? 'N/A' : `${rec.orderByDays} d`}

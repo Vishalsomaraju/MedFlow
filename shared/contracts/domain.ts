@@ -33,6 +33,8 @@ interface IncomingReceiptBase {
   readonly medicineId: string;
   readonly quantityUnits: number;
   readonly expectedArrivalDate: string;
+  readonly batchId?: string;
+  readonly expiryDate?: string;
 }
 
 export type IncomingReceipt =

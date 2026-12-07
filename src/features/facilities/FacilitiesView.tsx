@@ -3,6 +3,11 @@ import type { SupportedCurrency } from '@shared/contracts/domain';
 import type { BatchExpiryAssessment } from '@shared/contracts/expiry';
 import type { NetworkEvaluation } from '@shared/contracts/lifecycle';
 import { RiskBadge } from '@/components/shared/RiskBadge';
+import type {
+  SimulatedConsumptionInput,
+  SimulatedDemandInput,
+  SimulatedShipmentInput,
+} from '@/lib/compute/inventorySimulation';
 import {
   formatConfidence,
   formatCurrency,
@@ -10,12 +15,23 @@ import {
   formatDemand,
   formatExpiryAction,
 } from '@/lib/format/formatters';
+import { SimulationControls } from './SimulationControls';
 
 interface FacilitiesViewProps {
   readonly evaluation: NetworkEvaluation;
+  readonly onSimulateShipment?: (input: SimulatedShipmentInput) => void;
+  readonly onAdvanceDate?: (days: number) => void;
+  readonly onSimulateConsumption?: (input: SimulatedConsumptionInput) => void;
+  readonly onAddDemandObservation?: (input: SimulatedDemandInput) => void;
 }
 
-export function FacilitiesView({ evaluation }: FacilitiesViewProps) {
+export function FacilitiesView({
+  evaluation,
+  onSimulateShipment,
+  onAdvanceDate,
+  onSimulateConsumption,
+  onAddDemandObservation,
+}: FacilitiesViewProps) {
   const { scenario, stockouts, expirySummaries } = evaluation;
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('ALL');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -73,6 +89,18 @@ export function FacilitiesView({ evaluation }: FacilitiesViewProps) {
           </div>
         ))}
       </div>
+
+      {onSimulateShipment && onAdvanceDate && onSimulateConsumption && onAddDemandObservation && (
+        <SimulationControls
+          referenceDate={scenario.referenceDate}
+          facilities={scenario.facilities}
+          medicines={scenario.medicines}
+          onSimulateShipment={onSimulateShipment}
+          onAdvanceDate={onAdvanceDate}
+          onSimulateConsumption={onSimulateConsumption}
+          onAddDemandObservation={onAddDemandObservation}
+        />
+      )}
 
       <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/70">
         <table className="w-full border-collapse text-left text-xs">

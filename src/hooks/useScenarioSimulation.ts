@@ -3,7 +3,21 @@ import type { ScenarioDataset } from '@shared/contracts/domain';
 import type { NetworkEvaluation, TransferAction } from '@shared/contracts/lifecycle';
 import { DEFAULT_SUPPLY_POLICY } from '@shared/contracts/policy';
 import type { TransferProposal } from '@shared/contracts/redistribution';
-import { applyTransferAction, recomputeNetworkState } from '@/lib/compute/transferLifecycle';
+import {
+  advanceSimulationDate,
+  appendDemandObservation,
+  type SimulatedConsumptionInput,
+  type SimulatedDemandInput,
+  type SimulatedShipmentInput,
+  simulateConsumptionEvent,
+  simulateShipmentReceipt,
+  type SimulationMutationResult,
+} from '@/lib/compute/inventorySimulation';
+import {
+  applyTransferAction,
+  recomputeNetworkState,
+  restoreScenarioWithOverrides,
+} from '@/lib/compute/transferLifecycle';
 import { BENCHMARK_SCENARIO } from '@/lib/constants/benchmarkScenario';
 import { REGIONAL_SCENARIO } from '@/lib/constants/regionalScenario';
 import {
@@ -25,6 +39,7 @@ interface SimulationBundle {
   readonly evaluation: NetworkEvaluation;
   readonly proposals: readonly TransferProposal[];
   readonly recoveryNotice: string | null;
+  readonly storageWarning: string | null;
 }
 
 function getBundledScenario(scenarioId: ScenarioId): ScenarioDataset {
@@ -34,38 +49,31 @@ function getBundledScenario(scenarioId: ScenarioId): ScenarioDataset {
 function buildSafeBundle(scenarioId: ScenarioId): SimulationBundle {
   const fallback = getBundledScenario(scenarioId);
   const loaded = loadSimulationState(scenarioId, fallback);
-  try {
-    const evaluation = recomputeNetworkState(
-      loaded.scenario,
-      DEFAULT_SUPPLY_POLICY,
-      loaded.carriedProposals,
-    );
-    const preservedTerminal = loaded.carriedProposals.filter(
-      (p) =>
-        p.status === 'received' ||
-        (p.scenarioVersion === loaded.scenario.version && p.status === 'rejected'),
-    );
-    const ids = new Set(preservedTerminal.map((p) => p.id));
-    const proposals = [
-      ...preservedTerminal,
-      ...evaluation.redistribution.proposals.filter((p) => !ids.has(p.id)),
-    ];
+  const restored = restoreScenarioWithOverrides(
+    loaded.scenario,
+    loaded.proposalOverrides,
+    DEFAULT_SUPPLY_POLICY,
+  );
+
+  if (restored.ok) {
     return {
       scenarioId,
-      evaluation,
-      proposals,
+      evaluation: restored.evaluation,
+      proposals: restored.evaluation.redistribution.proposals,
       recoveryNotice: loaded.recoveryReason,
-    };
-  } catch {
-    clearSimulationState(scenarioId);
-    const evaluation = recomputeNetworkState(fallback, DEFAULT_SUPPLY_POLICY, []);
-    return {
-      scenarioId,
-      evaluation,
-      proposals: evaluation.redistribution.proposals,
-      recoveryNotice: 'Saved simulation state could not be recomputed and was reset to the bundled default.',
+      storageWarning: null,
     };
   }
+
+  clearSimulationState(scenarioId);
+  const evaluation = recomputeNetworkState(fallback, DEFAULT_SUPPLY_POLICY, []);
+  return {
+    scenarioId,
+    evaluation,
+    proposals: evaluation.redistribution.proposals,
+    recoveryNotice: `Saved simulation overrides failed deterministic verification (${restored.reason}) and were reset to the bundled default.`,
+    storageWarning: null,
+  };
 }
 
 export function useScenarioSimulation() {
@@ -74,9 +82,39 @@ export function useScenarioSimulation() {
   );
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
 
+  const commitMutationResult = useCallback(
+    (result: SimulationMutationResult) => {
+      if (!result.ok) {
+        setFeedback({ type: 'error', message: result.message });
+        return;
+      }
+      const nextProposals = result.evaluation.redistribution.proposals;
+      const persisted = saveSimulationState(bundle.scenarioId, result.evaluation.scenario, nextProposals);
+      setBundle((prev) => ({
+        ...prev,
+        evaluation: result.evaluation,
+        proposals: nextProposals,
+        storageWarning: persisted.ok
+          ? null
+          : 'Simulation change applied in memory, but browser localStorage could not save it and may be lost on refresh.',
+      }));
+      setFeedback({
+        type: 'success',
+        message: persisted.ok ? result.summary : `${result.summary} (Not persisted locally.)`,
+      });
+    },
+    [bundle.scenarioId],
+  );
+
   const switchScenario = useCallback((nextId: ScenarioId) => {
-    saveActiveScenarioId(nextId);
-    setBundle(buildSafeBundle(nextId));
+    const savedId = saveActiveScenarioId(nextId);
+    const nextBundle = buildSafeBundle(nextId);
+    setBundle({
+      ...nextBundle,
+      storageWarning: savedId
+        ? nextBundle.storageWarning
+        : 'Browser localStorage could not be written; active scenario selection may not persist on refresh.',
+    });
     setFeedback(null);
   }, []);
 
@@ -89,6 +127,7 @@ export function useScenarioSimulation() {
       evaluation,
       proposals: evaluation.redistribution.proposals,
       recoveryNotice: null,
+      storageWarning: null,
     });
     setFeedback({
       type: 'success',
@@ -107,36 +146,62 @@ export function useScenarioSimulation() {
       );
 
       if (!result.ok) {
-        setBundle((prev) => ({
-          ...prev,
-          proposals: result.proposals,
-        }));
+        setBundle((prev) => ({ ...prev, proposals: result.proposals }));
         setFeedback({ type: 'error', message: result.message });
         return;
       }
 
-      saveSimulationState(
-        bundle.scenarioId,
-        result.evaluation.scenario,
-        result.proposals,
-      );
+      const persisted = saveSimulationState(bundle.scenarioId, result.evaluation.scenario, result.proposals);
       setBundle((prev) => ({
         ...prev,
         evaluation: result.evaluation,
         proposals: result.proposals,
+        storageWarning: persisted.ok
+          ? null
+          : 'Simulated change applied in memory, but browser localStorage could not save it and may be lost on refresh.',
       }));
       setFeedback({
         type: 'success',
         message: result.idempotentNoOp
           ? `Proposal ${proposalId} is already ${result.nextStatus} (no duplicate change applied).`
-          : `Simulated action applied: ${proposalId} moved to ${result.nextStatus}.`,
+          : persisted.ok
+            ? `Simulated action applied: ${proposalId} moved to ${result.nextStatus}.`
+            : `Simulated action applied in memory (${proposalId} moved to ${result.nextStatus}), but local persistence failed.`,
       });
     },
     [bundle],
   );
 
+  const simulateShipment = useCallback(
+    (input: SimulatedShipmentInput) =>
+      commitMutationResult(simulateShipmentReceipt(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
+    [bundle.evaluation.scenario, commitMutationResult],
+  );
+
+  const advanceDate = useCallback(
+    (days = 1) =>
+      commitMutationResult(advanceSimulationDate(bundle.evaluation.scenario, days, DEFAULT_SUPPLY_POLICY)),
+    [bundle.evaluation.scenario, commitMutationResult],
+  );
+
+  const simulateConsumption = useCallback(
+    (input: SimulatedConsumptionInput) =>
+      commitMutationResult(simulateConsumptionEvent(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
+    [bundle.evaluation.scenario, commitMutationResult],
+  );
+
+  const addDemandObservation = useCallback(
+    (input: SimulatedDemandInput) =>
+      commitMutationResult(appendDemandObservation(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
+    [bundle.evaluation.scenario, commitMutationResult],
+  );
+
   const dismissRecoveryNotice = useCallback(() => {
     setBundle((prev) => ({ ...prev, recoveryNotice: null }));
+  }, []);
+
+  const dismissStorageWarning = useCallback(() => {
+    setBundle((prev) => ({ ...prev, storageWarning: null }));
   }, []);
 
   const dismissFeedback = useCallback(() => {
@@ -148,11 +213,17 @@ export function useScenarioSimulation() {
     evaluation: bundle.evaluation,
     proposals: bundle.proposals,
     recoveryNotice: bundle.recoveryNotice,
+    storageWarning: bundle.storageWarning,
     feedback,
     switchScenario,
     resetScenario,
     performTransferAction,
+    simulateShipment,
+    advanceDate,
+    simulateConsumption,
+    addDemandObservation,
     dismissRecoveryNotice,
+    dismissStorageWarning,
     dismissFeedback,
   };
 }

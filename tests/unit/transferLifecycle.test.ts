@@ -154,6 +154,32 @@ describe('transferLifecycle', () => {
     if (!rec.ok) expect(rec.code).toBe('BATCH_PROVENANCE_CONFLICT');
   });
 
+  it('retains prior received transfer records across subsequent receipts for audit trail and idempotency', () => {
+    const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const medXProposal = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-B' && p.targetFacilityId === 'FAC-A' && p.medicineId === 'MED-X',
+    )!;
+    const app1 = applyTransferAction(initial.scenario, initial.redistribution.proposals, medXProposal.id, 'approve');
+    if (!app1.ok) return;
+    const rec1 = applyTransferAction(app1.evaluation.scenario, app1.proposals, medXProposal.id, 'receive');
+    expect(rec1.ok).toBe(true);
+    if (!rec1.ok) return;
+
+    const nextProposed = rec1.proposals.find((p) => p.status === 'proposed')!;
+    const app2 = applyTransferAction(rec1.evaluation.scenario, rec1.proposals, nextProposed.id, 'approve');
+    if (!app2.ok) return;
+    const rec2 = applyTransferAction(app2.evaluation.scenario, app2.proposals, nextProposed.id, 'receive');
+    expect(rec2.ok).toBe(true);
+    if (!rec2.ok) return;
+
+    expect(rec2.proposals.some((p) => p.id === medXProposal.id && p.status === 'received')).toBe(true);
+    expect(rec2.proposals.some((p) => p.id === nextProposed.id && p.status === 'received')).toBe(true);
+
+    const retryFirst = applyTransferAction(rec2.evaluation.scenario, rec2.proposals, medXProposal.id, 'receive');
+    expect(retryFirst.ok).toBe(true);
+    if (retryFirst.ok) expect(retryFirst.idempotentNoOp).toBe(true);
+  });
+
   it('frees donor surplus for secondary recipients when primary proposal is rejected and preserves terminal status across version bumps', () => {
     const scenario: ScenarioDataset = {
       id: 'reject-reallocate',

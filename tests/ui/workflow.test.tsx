@@ -1,13 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
+import { isSupplyExplanation } from '@/services/apiService';
 
 describe('End-to-end standalone UI workflow', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.restoreAllMocks();
   });
 
-  it('walks through benchmark risk detection, transfer approval/dispatch/receipt, recalculation, and reset without AI', () => {
+  it('walks through benchmark risk detection, transfer approval/dispatch/receipt, recalculation, and confirmed reset without AI', () => {
     render(<App />);
 
     // Overview immediately shows FAC-A MED-X 4.0 d Critical shortage
@@ -59,11 +61,36 @@ describe('End-to-end standalone UI workflow', () => {
     const facARow = screen.getByText(/16\.0 d \/ 6 d/i).closest('tr')!;
     expect(facARow).toHaveTextContent(/20 vials/i);
 
-    // Reset simulation restores Sim v1 and 4.0 d runway
+    // Confirmed destructive reset: Cancel keeps Sim v2, Confirm reset restores Sim v1 and 4.0 d runway
     fireEvent.click(screen.getByRole('button', { name: /Reset simulation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
+    expect(screen.getByText(/Sim v2/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset simulation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm reset/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Overview$/i }));
     expect(screen.getByText(/Sim v1/i)).toBeInTheDocument();
     expect(screen.getByText(/4\.0 d \/ 6 d/i)).toBeInTheDocument();
+  });
+
+  it('allows interactive simulated shipment receipt, FEFO consumption, and demand observation inside Facilities', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^Facilities$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Simulation Editor/i }));
+
+    // Add immediate simulated shipment (20 vials on 5 vials -> 25 vials total) to FAC-A MED-X
+    fireEvent.click(screen.getByRole('button', { name: /Simulate Shipment Receipt/i }));
+    expect(screen.getByRole('status', { name: /Action feedback/i })).toHaveTextContent(/added batch BCH-SIM-101/i);
+    const facARowAfterReceipt = screen.getByText(/^25 vials$/i).closest('tr')!;
+    expect(facARowAfterReceipt).toHaveTextContent(/20\.0 d \/ 6 d/i);
+
+    // Simulate FEFO consumption of 2 units
+    fireEvent.click(screen.getByRole('button', { name: /Simulate FEFO Consumption/i }));
+    expect(screen.getByRole('status', { name: /Action feedback/i })).toHaveTextContent(/Simulated FEFO consumption of 2 units/i);
+
+    // Append demand observation
+    fireEvent.click(screen.getByRole('button', { name: /Append Demand Observation/i }));
+    expect(screen.getByRole('status', { name: /Action feedback/i })).toHaveTextContent(/Appended simulated demand observation/i);
   });
 
   it('switches to Regional scenario and surfaces cold-chain and arrival rejection diagnostics', () => {
@@ -75,7 +102,6 @@ describe('End-to-end standalone UI workflow', () => {
     expect(within(blockedBox).getByText(/TARGET_STORAGE_UNAVAILABLE/i)).toBeInTheDocument();
     expect(within(blockedBox).getByText(/ARRIVAL_AFTER_STOCKOUT/i)).toBeInTheDocument();
 
-    // Inspect FAC-A -> FAC-B MED-INS transfer to verify rejected donor FAC-C & skipped batch BCH-M-INS-0
     const inspectButtons = screen.getAllByRole('button', { name: /Inspect & Act/i });
     fireEvent.click(inspectButtons[1]!);
     const detailPanel = screen.getByRole('region', { name: /Transfer detail/i });
@@ -83,19 +109,43 @@ describe('End-to-end standalone UI workflow', () => {
     expect(detailPanel).toHaveTextContent(/BATCH_EXPIRES_BEFORE_ARRIVAL/i);
   });
 
-  it('recovers safely and displays an alert when localStorage contains corrupt state', () => {
-    window.localStorage.setItem('medflow:simulation:v1:benchmark', 'not-valid-json');
+  it('recovers safely on corrupt localStorage and shows a non-blocking warning when persistence fails', () => {
+    window.localStorage.setItem('medflow:simulation:v2:benchmark', 'not-valid-json');
     render(<App />);
 
     expect(screen.getByRole('alert')).toHaveTextContent(/Corrupt saved simulation JSON/i);
-    expect(screen.getByText(/Canonical 3-Facility Benchmark/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Dismiss/i }));
+
+    // Force storage write failure and apply a simulated transfer approval in memory
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    const inspectButtons = screen.getAllByRole('button', { name: /Inspect transfer/i });
+    fireEvent.click(inspectButtons[0]!);
+    const detailPanel = screen.getByRole('region', { name: /Transfer detail/i });
+    fireEvent.click(within(detailPanel).getByRole('button', { name: /Simulate Approve/i }));
+
+    expect(screen.getByRole('alert', { name: /Persistence warning/i })).toHaveTextContent(/may be lost on refresh/i);
+    expect(screen.getByRole('status', { name: /Action feedback/i })).toHaveTextContent(/applied in memory/i);
   });
 
-  it('renders deterministic explanation immediately in Decisions and preserves it if optional API is unavailable', async () => {
+  it('renders deterministic explanation immediately, rejects malformed 200 API JSON, and falls back when API is unavailable', async () => {
+    expect(
+      isSupplyExplanation({
+        summary: 'FAC-A needs MED-X.',
+        whyAtRisk: ['FAC-A low stock.'],
+        donorDecisions: ['FAC-B safe.'],
+        quantityCaps: ['Capped at 15.'],
+        procurementGuidance: ['Order 29 vials.'],
+        generatedBy: 'gemini',
+        cached: false,
+        unexpectedKey: 'rejected',
+      }),
+    ).toBe(false);
+
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => {
-      throw new Error('Network offline');
-    };
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ summary: 'bad', unexpected: true }), { status: 200 });
     try {
       render(<App />);
       fireEvent.click(screen.getByRole('button', { name: /^Decisions/i }));

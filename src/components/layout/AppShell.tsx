@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ActionFeedback } from '@/hooks/useScenarioSimulation';
 import type { ScenarioId } from '@/services/storageService';
 
@@ -21,6 +21,8 @@ interface AppShellProps {
   readonly onResetScenario: () => void;
   readonly recoveryNotice: string | null;
   readonly onDismissRecoveryNotice: () => void;
+  readonly storageWarning: string | null;
+  readonly onDismissStorageWarning: () => void;
   readonly feedback: ActionFeedback | null;
   readonly onDismissFeedback: () => void;
   readonly urgentCount: number;
@@ -38,11 +40,15 @@ export function AppShell(props: AppShellProps) {
     onResetScenario,
     recoveryNotice,
     onDismissRecoveryNotice,
+    storageWarning,
+    onDismissStorageWarning,
     feedback,
     onDismissFeedback,
     urgentCount,
     children,
   } = props;
+
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -73,6 +79,7 @@ export function AppShell(props: AppShellProps) {
               value={scenarioId}
               onChange={(e) => {
                 const val = e.target.value;
+                setConfirmingReset(false);
                 if (val === 'benchmark' || val === 'regional') onSwitchScenario(val);
               }}
               className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-100"
@@ -80,13 +87,35 @@ export function AppShell(props: AppShellProps) {
               <option value="benchmark">Canonical Benchmark (3×3, Simulated)</option>
               <option value="regional">Regional Cold-Chain Network (4×3, Simulated)</option>
             </select>
-            <button
-              type="button"
-              onClick={onResetScenario}
-              className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
-            >
-              Reset simulation
-            </button>
+            {!confirmingReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
+              >
+                Reset simulation
+              </button>
+            ) : (
+              <div role="group" aria-label="Confirm simulation reset" className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    onResetScenario();
+                  }}
+                  className="rounded border border-rose-400/70 bg-rose-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
+                >
+                  Confirm reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -132,6 +161,23 @@ export function AppShell(props: AppShellProps) {
             <button
               type="button"
               onClick={onDismissRecoveryNotice}
+              className="rounded border border-amber-500/40 px-2 py-0.5 font-semibold hover:bg-amber-900/50"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {storageWarning && (
+          <div
+            role="alert"
+            aria-label="Persistence warning"
+            className="mb-4 flex items-center justify-between gap-3 rounded border border-amber-500/60 bg-amber-950/50 px-4 py-2.5 text-xs text-amber-100"
+          >
+            <span>{storageWarning}</span>
+            <button
+              type="button"
+              onClick={onDismissStorageWarning}
               className="rounded border border-amber-500/40 px-2 py-0.5 font-semibold hover:bg-amber-900/50"
             >
               Dismiss

@@ -6,6 +6,7 @@ import type {
 } from '@shared/contracts/lifecycle';
 import { DEFAULT_SUPPLY_POLICY, type SupplyPolicyConfig } from '@shared/contracts/policy';
 import type { TransferProposal } from '@shared/contracts/redistribution';
+import type { PersistedProposalOverride } from '@/lib/validation/persistedStateValidator';
 import { validateScenarioDataset } from '@/lib/validation/scenarioValidator';
 import { analyzeAllExpiryRisks } from './expiryEngine';
 import { buildProcurementPlan } from './procurementEngine';
@@ -65,7 +66,9 @@ export function recomputeNetworkState(
     activeReservations,
   );
   const currentProposals = mergeProposalsWithActive(
-    carriedProposals.filter((p) => p.scenarioVersion === scenario.version && p.status !== 'proposed'),
+    carriedProposals.filter(
+      (p) => p.status === 'received' || (p.scenarioVersion === scenario.version && p.status !== 'proposed'),
+    ),
     redistribution.proposals,
   );
   const procurement = buildProcurementPlan(scenario, stockouts, currentProposals, policy);
@@ -217,9 +220,10 @@ export function applyTransferAction(
     };
   }
 
+  const priorReceived = proposals.filter((p) => p.status === 'received');
   const receivedProposal: TransferProposal = { ...target, status: 'received' };
   const evaluation = recomputeNetworkState(nextScenario, policy, []);
-  const proposalsWithReceived = [receivedProposal, ...evaluation.redistribution.proposals];
+  const proposalsWithReceived = [...priorReceived, receivedProposal, ...evaluation.redistribution.proposals];
 
   return {
     ok: true,
@@ -230,4 +234,98 @@ export function applyTransferAction(
     proposals: proposalsWithReceived,
     evaluation,
   };
+}
+
+export type RestoreSimulationResult =
+  | { readonly ok: true; readonly evaluation: NetworkEvaluation }
+  | { readonly ok: false; readonly reason: string };
+
+function verifyCommittedAggregateConstraints(
+  scenario: ScenarioDataset,
+  proposals: readonly TransferProposal[],
+  policy: SupplyPolicyConfig,
+): boolean {
+  const active = proposals.filter(
+    (p) => p.scenarioVersion === scenario.version && (p.status === 'approved' || p.status === 'dispatched'),
+  );
+  if (active.length === 0) return true;
+
+  const medMap = new Map(scenario.medicines.map((m) => [m.id, m]));
+  const outboundByDonor = new Map<string, number>();
+  const allocatedByBatch = new Map<string, number>();
+
+  for (const p of active) {
+    const check = validateProposalForCommit(scenario, p, policy);
+    if (!check.ok) return false;
+    const donorKey = `${p.sourceFacilityId}:${p.medicineId}`;
+    outboundByDonor.set(donorKey, (outboundByDonor.get(donorKey) ?? 0) + p.transferUnits);
+    const batchKey = `${p.sourceFacilityId}:${p.batchId}`;
+    allocatedByBatch.set(batchKey, (allocatedByBatch.get(batchKey) ?? 0) + p.transferUnits);
+  }
+
+  for (const inv of scenario.inventory) {
+    for (const batch of inv.batches) {
+      const used = allocatedByBatch.get(`${inv.facilityId}:${batch.id}`) ?? 0;
+      if (used > batch.quantityUnits) return false;
+    }
+    const totalOut = outboundByDonor.get(`${inv.facilityId}:${inv.medicineId}`) ?? 0;
+    if (totalOut > 0) {
+      const med = medMap.get(inv.medicineId);
+      if (!med) return false;
+      const so = predictAllStockouts({ ...scenario, inventory: [inv] }, policy)[0];
+      if (!so || so.state !== 'forecasted') return false;
+      const reserve = Math.ceil(so.forecastDailyDemand * (med.leadTimeDays + policy.donorSafetyBufferDays));
+      if (so.usableStockUnits - totalOut < reserve) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Restores scenario state deterministically from validated persisted overrides.
+ * Recomputes proposals from scenario batches first; never trusts stored proposal quantities or routes.
+ */
+export function restoreScenarioWithOverrides(
+  scenario: ScenarioDataset,
+  overrides: readonly PersistedProposalOverride[],
+  policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
+): RestoreSimulationResult {
+  try {
+    let evaluation = recomputeNetworkState(scenario, policy, []);
+    let workingProposals = evaluation.redistribution.proposals;
+    const seenIds = new Set<string>();
+
+    for (const override of overrides) {
+      if (seenIds.has(override.id)) {
+        return { ok: false, reason: `Duplicate proposal override '${override.id}'.` };
+      }
+      seenIds.add(override.id);
+      if (override.scenarioVersion !== scenario.version) {
+        return { ok: false, reason: 'Saved proposal override version does not match scenario version.' };
+      }
+
+      const actions: readonly TransferAction[] =
+        override.status === 'dispatched' ? ['approve', 'dispatch'] : [override.status === 'approved' ? 'approve' : 'reject'];
+
+      for (const action of actions) {
+        const res = applyTransferAction(scenario, workingProposals, override.id, action, policy);
+        if (!res.ok) {
+          return { ok: false, reason: res.message };
+        }
+        evaluation = res.evaluation;
+        workingProposals = res.proposals;
+      }
+    }
+
+    if (!verifyCommittedAggregateConstraints(scenario, evaluation.redistribution.proposals, policy)) {
+      return { ok: false, reason: 'Restored active proposals breach donor reserve or batch capacity.' };
+    }
+
+    return { ok: true, evaluation };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : 'Unable to restore persisted simulation state.',
+    };
+  }
 }

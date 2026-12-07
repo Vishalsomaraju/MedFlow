@@ -1,7 +1,7 @@
 # MedFlow — Simulated Scenario Specifications & Expected Outcomes
 
 > **Simulation Notice:** All facilities, medicines, batches, consumption histories, routes, costs, and actions below are **100% simulated illustrative data** created for deterministic testing and demonstration. They do **not** represent official medicine catalogues, clinical guidance, live hospital inventories, or active courier networks.  
-> **Reference Date:** `2026-01-15` (UTC ISO date) | **Currency:** `USD` | **Machine-Readable Fixture:** [`scenario-fixtures.json`](file:///E:/MedFlow/docs/scenario-fixtures.json)
+> **Reference Date:** `2026-01-15` (UTC ISO date) | **Currency:** `USD` | **Machine-Readable Fixture:** [`scenario-fixtures.json`](./scenario-fixtures.json)
 
 ---
 

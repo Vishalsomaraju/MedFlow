@@ -5,7 +5,15 @@ import type { SupplyExplanation } from '@shared/contracts/explanation';
 import { BENCHMARK_SCENARIO } from '@/lib/constants/benchmarkScenario';
 import { createApp } from '../../server/app';
 import type { AuditLogger, SafeAuditEvent } from '../../server/services/explanationService';
-import type { GeminiTransport } from '../../server/services/geminiClient';
+import { createFetchGeminiTransport, type GeminiTransport } from '../../server/services/geminiClient';
+
+const BASE_VALID = {
+  summary: 'FAC-A needs MED-X and FAC-B can safely transfer 15 vials from BCH-B-X01.',
+  whyAtRisk: ['FAC-A holds 5 vials of MED-X with 4 days cover below 6 days lead time.'],
+  donorDecisions: ['FAC-B transfers 15 vials of MED-X from BCH-B-X01 to FAC-A while keeping 85 vials above 26 reserve.'],
+  quantityCaps: ['XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01 is proposed for 15 vials.'],
+  procurementGuidance: ['FAC-A MED-X drops below 14 ROP before transfer and requires 29 vials if unapproved.'],
+};
 
 async function postExplanation(
   transport: GeminiTransport,
@@ -42,16 +50,10 @@ async function postExplanation(
   }
 }
 
-describe('AI guardrails, grounding verification & fallback', () => {
-  it('accepts strictly grounded Gemini JSON and serves subsequent identical requests from cache', async () => {
+describe('AI guardrails, relational fact grounding & fallback (Priority Three)', () => {
+  it('accepts strictly grounded relational Gemini JSON and serves identical cached requests', async () => {
     let calls = 0;
-    const groundedJson = JSON.stringify({
-      summary: 'FAC-A needs MED-X and FAC-B can safely transfer 15 vials from BCH-B-X01.',
-      whyAtRisk: ['FAC-A holds 5 vials of MED-X with 4 days cover below 6 days lead time.'],
-      donorDecisions: ['FAC-B transfers 15 vials from BCH-B-X01 while keeping 85 vials above 26 reserve.'],
-      quantityCaps: ['XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01 is capped at 15 vials.'],
-      procurementGuidance: ['FAC-A MED-X drops below 14 ROP before transfer and requires 29 vials if unapproved.'],
-    });
+    const groundedJson = JSON.stringify(BASE_VALID);
 
     const app = createApp({
       config: { geminiApiKey: 'test-only-dummy' },
@@ -83,7 +85,117 @@ describe('AI guardrails, grounding verification & fallback', () => {
     }
   });
 
-  it('falls back to deterministic explanation on provider timeout and outage', async () => {
+  it('rejects valid numbers attached to wrong facility, wrong medicine on proposal, wrong batch for quantity, contradictory status, and unsupported dates', async () => {
+    // 1. Valid number (5 from FAC-A MED-X) attached to the wrong facility (FAC-B)
+    const wrongFacilityNumber = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        whyAtRisk: ['FAC-B holds 5 vials of MED-X and is critically short.'],
+      }),
+    );
+    expect(wrongFacilityNumber.body.generatedBy).toBe('deterministic');
+    expect(wrongFacilityNumber.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    // 2. Valid medicine ID (MED-Y) attached to the wrong proposal (MED-X proposal)
+    const wrongMedOnProposal = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        quantityCaps: ['XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01 transfers 15 pens of MED-Y.'],
+      }),
+    );
+    expect(wrongMedOnProposal.body.generatedBy).toBe('deterministic');
+    expect(wrongMedOnProposal.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    // 3. Correct quantity (15) associated with wrong batch (BCH-B-X02 holds 40, not 15)
+    const wrongBatchQuantity = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        donorDecisions: ['FAC-B transfers 15 vials of MED-X from BCH-B-X02 to FAC-A.'],
+      }),
+    );
+    expect(wrongBatchQuantity.body.generatedBy).toBe('deterministic');
+    expect(wrongBatchQuantity.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    // 4. Contradictory transfer status ('approved' claimed when proposal is 'proposed')
+    const contradictoryStatus = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        quantityCaps: ['XFER-benchmark-v1-FAC-B-FAC-A-MED-X-BCH-B-X01 is already approved for 15 vials.'],
+      }),
+    );
+    expect(contradictoryStatus.body.generatedBy).toBe('deterministic');
+    expect(contradictoryStatus.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    // 5. Unsupported date (2026-12-31)
+    const unsupportedDate = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        whyAtRisk: ['FAC-A MED-X has 5 vials expiring 2026-12-31.'],
+      }),
+    );
+    expect(unsupportedDate.body.generatedBy).toBe('deterministic');
+    expect(unsupportedDate.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+  });
+
+  it('rejects hallucinated facilities/proposals, comma-split 1,000, unexpected fields, excessive output, malformed JSON, HTML, and clinical language', async () => {
+    const hallucinatedFac = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        summary: 'HOSP-99 needs MED-X immediately.',
+      }),
+    );
+    expect(hallucinatedFac.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const hallucinatedProposal = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        quantityCaps: ['XFER-fake-999 caps transfer at 15 vials for FAC-A.'],
+      }),
+    );
+    expect(hallucinatedProposal.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const commaHallucination = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        procurementGuidance: ['FAC-A MED-X must order 1,000 vials now.'],
+      }),
+    );
+    expect(commaHallucination.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const unexpectedField = await postExplanation(async () =>
+      JSON.stringify({ ...BASE_VALID, extraField: 'unauthorized' }),
+    );
+    expect(unexpectedField.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const excessiveOutput = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        whyAtRisk: Array.from({ length: 7 }, () => BASE_VALID.whyAtRisk[0]),
+      }),
+    );
+    expect(excessiveOutput.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const malformed = await postExplanation(async () => 'Not valid JSON {summary: oops}');
+    expect(malformed.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const htmlInjection = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        summary: '<script>alert(1)</script> FAC-A needs MED-X.',
+      }),
+    );
+    expect(htmlInjection.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const clinicalSubstitution = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        summary: 'FAC-A can replace with alternative drug for MED-X.',
+      }),
+    );
+    expect(clinicalSubstitution.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+  });
+
+  it('falls back safely on timeout/provider failure and executes Gemini fetch transport cleanly without leaking keys', async () => {
     const auditEvents: SafeAuditEvent[] = [];
     const timedOut = await postExplanation(
       async (_prompt, signal) =>
@@ -108,57 +220,28 @@ describe('AI guardrails, grounding verification & fallback', () => {
     });
     expect(outage.body.generatedBy).toBe('deterministic');
     expect(outage.body.fallbackReason).toBe('AI_PROVIDER_UNAVAILABLE');
-  });
 
-  it('rejects malformed JSON, HTML tags, clinical substitution, hallucinated IDs, and hallucinated quantities', async () => {
-    const malformed = await postExplanation(async () => 'Not valid JSON {summary: oops}');
-    expect(malformed.body.generatedBy).toBe('deterministic');
-    expect(malformed.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+    // Exercise createFetchGeminiTransport directly via stubbed fetch
+    const originalFetch = globalThis.fetch;
+    let capturedHeaderKey = '';
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      capturedHeaderKey = headers.get('x-goog-api-key') ?? '';
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(BASE_VALID) }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
 
-    const hallucinatedId = await postExplanation(async () =>
-      JSON.stringify({
-        summary: 'FAC-Z needs MED-X immediately.',
-        whyAtRisk: ['FAC-A has 5 vials of MED-X.'],
-        donorDecisions: ['FAC-B can help FAC-A.'],
-        quantityCaps: ['Capped at 15 vials.'],
-        procurementGuidance: ['Order 29 vials.'],
-      }),
-    );
-    expect(hallucinatedId.body.generatedBy).toBe('deterministic');
-    expect(hallucinatedId.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
-
-    const hallucinatedNumber = await postExplanation(async () =>
-      JSON.stringify({
-        summary: 'FAC-A needs 999 vials of MED-X immediately.',
-        whyAtRisk: ['FAC-A has 5 vials of MED-X.'],
-        donorDecisions: ['FAC-B can transfer 15 vials.'],
-        quantityCaps: ['Capped at 15 vials.'],
-        procurementGuidance: ['Order 29 vials.'],
-      }),
-    );
-    expect(hallucinatedNumber.body.generatedBy).toBe('deterministic');
-    expect(hallucinatedNumber.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
-
-    const htmlInjection = await postExplanation(async () =>
-      JSON.stringify({
-        summary: '<script>alert(1)</script> FAC-A needs MED-X.',
-        whyAtRisk: ['FAC-A has 5 vials of MED-X.'],
-        donorDecisions: ['FAC-B transfers 15 vials.'],
-        quantityCaps: ['Capped at 15 vials.'],
-        procurementGuidance: ['Order 29 vials.'],
-      }),
-    );
-    expect(htmlInjection.body.generatedBy).toBe('deterministic');
-
-    const clinicalSubstitution = await postExplanation(async () =>
-      JSON.stringify({
-        summary: 'FAC-A can replace with alternative drug for MED-X.',
-        whyAtRisk: ['FAC-A has 5 vials of MED-X.'],
-        donorDecisions: ['FAC-B transfers 15 vials.'],
-        quantityCaps: ['Capped at 15 vials.'],
-        procurementGuidance: ['Order 29 vials.'],
-      }),
-    );
-    expect(clinicalSubstitution.body.generatedBy).toBe('deterministic');
+    try {
+      const transport = createFetchGeminiTransport('server-key-xyz', 'gemini-2.5-flash');
+      const output = await transport('prompt', AbortSignal.timeout(1000));
+      expect(capturedHeaderKey).toBe('server-key-xyz');
+      expect(JSON.parse(output)).toMatchObject({ summary: BASE_VALID.summary });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

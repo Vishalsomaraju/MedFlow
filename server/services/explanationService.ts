@@ -1,12 +1,10 @@
 import type {
   ExplanationRequest,
-  ProposalStatusOverride,
   SupplyExplanation,
 } from '@shared/contracts/explanation';
 import { DEFAULT_SUPPLY_POLICY } from '@shared/contracts/policy';
-import type { TransferProposal } from '@shared/contracts/redistribution';
 import { generateDeterministicExplanation } from '@/lib/compute/explanationEngine';
-import { recomputeNetworkState } from '@/lib/compute/transferLifecycle';
+import { recomputeNetworkState, restoreScenarioWithOverrides } from '@/lib/compute/transferLifecycle';
 import { extractTrustedFacts } from '@/lib/compute/trustedFacts';
 import type { ServerConfig } from '../config';
 import { parseAndVerifyGeminiOutput } from '../validators/explanationValidator';
@@ -33,23 +31,6 @@ export interface ExplanationServiceDeps {
   readonly auditLog?: AuditLogger;
 }
 
-function resolveProposalsWithOverrides(
-  baseProposals: readonly TransferProposal[],
-  overrides: readonly ProposalStatusOverride[] | undefined,
-  scenarioVersion: number,
-): readonly TransferProposal[] {
-  if (!overrides || overrides.length === 0) return baseProposals;
-  const overrideMap = new Map(
-    overrides
-      .filter((o) => o.scenarioVersion === scenarioVersion)
-      .map((o) => [o.id, o.status]),
-  );
-  return baseProposals.map((p) => {
-    const nextStatus = overrideMap.get(p.id);
-    return nextStatus ? { ...p, status: nextStatus } : p;
-  });
-}
-
 export function createExplanationService(deps: ExplanationServiceDeps) {
   const cache = deps.cache ?? new ExplanationCache();
   const transport =
@@ -61,16 +42,14 @@ export function createExplanationService(deps: ExplanationServiceDeps) {
 
   return async function generateExplanation(req: ExplanationRequest): Promise<SupplyExplanation> {
     // Independently recompute all scenario facts on the server; never trust client telemetry.
-    const initialEval = recomputeNetworkState(req.scenario, DEFAULT_SUPPLY_POLICY, []);
-    const carried = resolveProposalsWithOverrides(
-      initialEval.redistribution.proposals,
-      req.proposalOverrides,
-      req.scenario.version,
-    );
-    const evaluation =
-      carried === initialEval.redistribution.proposals
-        ? initialEval
-        : recomputeNetworkState(req.scenario, DEFAULT_SUPPLY_POLICY, carried);
+    const overrides = req.proposalOverrides ?? [];
+    let evaluation = recomputeNetworkState(req.scenario, DEFAULT_SUPPLY_POLICY, []);
+    if (overrides.length > 0) {
+      const restored = restoreScenarioWithOverrides(req.scenario, overrides, DEFAULT_SUPPLY_POLICY);
+      if (restored.ok) {
+        evaluation = restored.evaluation;
+      }
+    }
 
     const facts = extractTrustedFacts(evaluation);
     const cacheKey = cache.computeKey({

@@ -1,6 +1,6 @@
 # MedFlow — Architecture & Domain Policy Decisions (`DECISIONS.md`)
 
-> **Document Role:** Authoritative record of Phase 0 domain assumptions, named policy defaults, and architectural trade-offs aligned with [`MEDFLOW_RULES.md`](file:///E:/MedFlow/MEDFLOW_RULES.md).
+> **Document Role:** Authoritative record of Phase 0–9 domain assumptions, named policy defaults, and architectural trade-offs aligned with [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md).
 
 ---
 
@@ -28,7 +28,7 @@
 
 ## ADR-003: Single Consistent Display Currency (`USD`) with Currency-Neutral Domain Fields
 * **Status:** Accepted
-* **Context:** [`MEDFLOW_RULES.md`](file:///E:/MedFlow/MEDFLOW_RULES.md) §5 requires selecting one display currency consistently with no hidden currency assumptions. MedBridge used `unitCostUsd` / `transferCostUsd` / `estimatedLossUsd` alongside `$28`, `$35`, `$42`, `$18`, `$44`, `$26`.
+* **Context:** [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) §5 requires selecting one display currency consistently with no hidden currency assumptions. MedBridge used `unitCostUsd` / `transferCostUsd` / `estimatedLossUsd` alongside `$28`, `$35`, `$42`, `$18`, `$44`, `$26`.
 * **Decision:**
   * Standardize scenario currency to `"USD"` (`currency: "USD"` in scenario metadata).
   * Use currency-neutral numeric property names (`unitCost`, `transferCost`, `estimatedLoss`, `estimatedOrderCost`) paired with explicit scenario `currency` metadata and `Intl.NumberFormat` formatting (`$28.00` or `$28`).
@@ -53,7 +53,7 @@
 * **Context:** MedBridge lacked `strength` and `dosageForm` and risked loose display-name matching.
 * **Decision:**
   * Canonical `Medicine` fields: `id`, `name`, `strength`, `dosageForm`, `unit`, `storageRequirement` (`"ambient" | "refrigerated"`), `leadTimeDays`, `unitCost`.
-  * Omit `criticality` / `criticalityWeight` in v1 because documented allocation urgency uses shortage risk tier and projected stockout days directly ([`MEDFLOW_RULES.md`](file:///E:/MedFlow/MEDFLOW_RULES.md) §5: "Add criticality only if a documented rule actually uses it").
+  * Omit `criticality` / `criticalityWeight` in v1 because documented allocation urgency uses shortage risk tier and projected stockout days directly ([`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) §5: "Add criticality only if a documented rule actually uses it").
   * Redistribution hard constraint #1 requires exact `medicineId` match AND verified equivalence of `(name, strength, dosageForm, unit, storageRequirement)` — never fuzzy or display-name matching, and never clinical substitution.
 * **Consequences:** Prevents cross-strength or cross-dosage-form mismatches; strictly non-clinical supply accounting.
 
@@ -128,7 +128,8 @@
 * **Decision:**
   * Sort at-risk recipients (`Critical` before `Warning`, then `daysOfCover` ascending, then `facilityId`, `medicineId`).
   * Evaluate candidate donors and each donor's unexpired batches in FEFO order (`expiryDate` asc, `batch.id` asc).
-  * Enforce all 11 hard constraints from [`MEDFLOW_RULES.md`](file:///E:/MedFlow/MEDFLOW_RULES.md) §6.4 before scoring.
+  * Enforce all 11 hard constraints from [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) §6.4 before scoring.
+  * **Candidate Selection Policy:** After all hard safety constraints pass, rank safe candidates using **wastage-prevention-weighted feasibility selection** (`urgencyScore + expiryPreventionScore + shelfLifeScore - transitPenalty` descending), with **FEFO (`daysUntilExpiry` ascending)** as the primary deterministic tie-breaker. A score can never make an unsafe candidate eligible.
   * `transferUnits = Math.min(remainingRecipientGap, donorAvailableSurplus, batchRemainingQty, routeRemainingCapacity)`.
   * Immediately reserve `transferUnits` from donor surplus, the exact batch's remaining quantity, and the directed route's remaining capacity (`routeRemainingCapacity`) before evaluating further batches or recipients.
   * Emit structured rejection diagnostics using canonical codes:
@@ -147,10 +148,10 @@
     * `approved -> dispatched | received | rejected | stale`
     * `dispatched -> received | stale`
     * Terminal states (`received`, `rejected`, `stale`) cannot be re-applied.
-  * **Inventory commitment point:**
+  * **Inventory commitment & time-phased horizon:**
     * `proposed`: reserves donor outbound surplus for multi-recipient allocation conflict prevention, but is **NOT** counted as guaranteed inbound supply for recipient procurement (`MEDFLOW_RULES.md` §6.5).
-    * `approved` / `dispatched`: treated as committed inbound supply for recipient `inventoryPosition` (before stock physically arrives) if expected before need.
-    * `received`: executes an atomic state transition — decrements the exact source `batch.id` at donor and adds/merges the exact `(batchId, medicineId, expiryDate)` provenance at recipient, increments `scenarioVersion`, marks other dependent `proposed` items `stale` if invalidated, and triggers full engine recalculation.
+    * `approved` / `dispatched` & `committed` receipts: bucketed chronologically into **pre-stockout** (`arrivalDays < runningStockoutDay`) vs. **post-stockout within target horizon** (`arrivalDays <= leadTimeDays + targetCoverageDays`). Receipts arriving after projected stockout satisfy wider horizon target stock without masking an earlier shortage; when pre-stockout supply runs out before the earliest post-stockout arrival (or before `leadTimeDays`), `bridgeShortage` computes the exact pre-arrival bridge gap (`ceil(gapDays * demand)`).
+    * `received`: executes an atomic state transition — decrements the exact source `batch.id` at donor and adds/merges the exact `(batchId, medicineId, expiryDate)` provenance at recipient, increments `scenarioVersion`, retains prior `received` history, and triggers full engine recalculation.
     * Repeated `approve` / `dispatch` / `receive` calls on the same proposal/version are strictly idempotent or rejected if `stale`.
   * **Procurement terminology:** Explicitly termed **Target-Stock Replenishment (`ROP` + `targetStock`)** — never labelled EOQ.
 
@@ -160,6 +161,6 @@
 * **Status:** Accepted
 * **Context:** Client `localStorage` and API inputs are untrusted boundaries.
 * **Decision:**
-  * Persist active simulation in `localStorage` under a versioned key (`medflow:scenario:v1`).
-  * Validate parsed JSON with strict Zod schemas + cross-reference checks (facility/medicine refs, duplicate IDs, non-negative integers, finite histories) on every load; recover to bundled default Benchmark scenario on failure with a visible recovery banner.
-  * Server Express 5 API: Helmet CSP, exact CORS origin allowlist (default `http://localhost:5173`), `16kb` JSON payload limit, rate limit on `/api/explanations`, Zod `.strict()` unknown-field rejection, server-side Gemini timeout + strict response verification against recomputed facts, bounded SHA-256 cache, and generic CWE-209 error responses.
+  * Persist active simulation in `localStorage` under versioned schema v2 keys (`medflow:simulation:v2:<scenarioId>` and `medflow:activeScenario:v2`). Store only validated `scenario` state plus minimal `proposalOverrides` (`id`, `status`, `scenarioVersion`) — never store authoritative full `TransferProposal` objects. Older v1 keys/schemas are cleared and reset rather than silently reinterpreted.
+  * Validate parsed JSON with dependency-free structural TypeScript type guards (`src/lib/validation/`) enforcing bounded lengths/ranges, ISO dates, duplicate checks, and cross-references, followed by `restoreScenarioWithOverrides` regenerating proposals from batch inventory before matching overrides; recover to bundled default scenario on failure with a visible recovery banner, and warn visibly if `localStorage` writes fail.
+  * Server Express 5 API: Helmet CSP, exact CORS origin allowlist (default `http://localhost:5173`), `16kb` JSON payload limit, rate limit on `/api/explanations`, strict unknown-field rejection, server-side Gemini timeout + relational entity/number/date/status verification against recomputed facts, bounded SHA-256 cache, and generic CWE-209 error responses.

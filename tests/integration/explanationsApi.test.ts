@@ -101,7 +101,7 @@ describe('Express 5 /api/explanations security & recomputation', () => {
     expect(clientStockField.status).toBe(400);
   });
 
-  it('rejects oversized payloads (>32kb) with 413', async () => {
+  it('rejects oversized payloads (>16kb) with 413', async () => {
     const hugeQuestion = 'a'.repeat(40_000);
     const res = await fetch(`${baseUrl}/api/explanations`, {
       method: 'POST',

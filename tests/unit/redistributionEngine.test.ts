@@ -296,4 +296,76 @@ describe('redistributionEngine', () => {
     const regionalPlan = runPipeline(REGIONAL_SCENARIO).plan;
     expect(regionalPlan.proposals.some((p) => p.sourceFacilityId === 'FAC-C' && p.targetFacilityId === 'FAC-B' && p.medicineId === 'MED-INS')).toBe(false);
   });
+
+  it('prefers higher wastage-prevention score among safe competing donors with FEFO tie-break (never overriding failed constraints)', () => {
+    const med: Medicine = {
+      id: 'MED-COMP',
+      name: 'Policy Competition Med (Simulated)',
+      strength: '10 mg',
+      dosageForm: 'Vial',
+      unit: 'vials',
+      storageRequirement: 'ambient',
+      leadTimeDays: 5,
+      unitCost: 12,
+    };
+    const scenario: ScenarioDataset = {
+      id: 'policy-compete',
+      name: 'Wastage vs Earlier Expiry Competition (Simulated)',
+      isSimulated: true,
+      referenceDate: '2026-01-15',
+      currency: 'USD',
+      version: 1,
+      facilities: [
+        { id: 'DON-EARLY-NO-WASTE', name: 'Donor Early Consumed (Simulated)', region: 'North', hasColdChain: true },
+        { id: 'DON-WASTE-HIGH', name: 'Donor High Wastage (Simulated)', region: 'East', hasColdChain: true },
+        { id: 'REC-TARGET', name: 'At-Risk Target (Simulated)', region: 'South', hasColdChain: true },
+      ],
+      medicines: [med],
+      routes: [
+        { fromFacilityId: 'DON-EARLY-NO-WASTE', toFacilityId: 'REC-TARGET', transitHours: 6, maxCapacityUnits: 100, supportsColdChain: true, transferCost: 20 },
+        { fromFacilityId: 'DON-WASTE-HIGH', toFacilityId: 'REC-TARGET', transitHours: 6, maxCapacityUnits: 100, supportsColdChain: true, transferCost: 20 },
+      ],
+      inventory: [
+        {
+          facilityId: 'DON-EARLY-NO-WASTE',
+          medicineId: 'MED-COMP',
+          // Consumes 4/d so batch expiring in 10d (16u surplus) has 0 at-risk wastage (16 + reserve <= 40 consumed before 10d)
+          // 60u total, demand 4/d => reserve = 4*(5+7)=48, surplus = 12. Next batch? Wait: 16u @ 10d consumed before 10d (4*10=40 > 16), 44u @ 40d -> 0 wastage!
+          consumptionHistory: [4, 4, 4, 4, 4, 4, 4],
+          batches: [
+            { id: 'B-NO-WASTE', medicineId: 'MED-COMP', quantityUnits: 16, expiryDate: '2026-01-25' },
+            { id: 'B-LONG', medicineId: 'MED-COMP', quantityUnits: 48, expiryDate: '2026-04-01' },
+          ],
+          incomingReceipts: [],
+        },
+        {
+          facilityId: 'DON-WASTE-HIGH',
+          medicineId: 'MED-COMP',
+          // Consumes 1/d => reserve = 12, usable = 60 => surplus = 48. Single batch 60u @ 20d (2026-02-04) has 40u at-risk wastage!
+          consumptionHistory: [1, 1, 1, 1, 1, 1, 1],
+          batches: [
+            { id: 'B-AT-RISK', medicineId: 'MED-COMP', quantityUnits: 60, expiryDate: '2026-02-04' },
+          ],
+          incomingReceipts: [],
+        },
+        {
+          facilityId: 'REC-TARGET',
+          medicineId: 'MED-COMP',
+          consumptionHistory: [2, 2, 2, 2, 2, 2, 2],
+          batches: [{ id: 'B-REC', medicineId: 'MED-COMP', quantityUnits: 6, expiryDate: '2026-03-01' }],
+          incomingReceipts: [],
+        },
+      ],
+    };
+
+    const { plan } = runPipeline(scenario);
+    // Both batches pass all 11 hard constraints, B-NO-WASTE expires earlier (10d) vs B-AT-RISK (20d).
+    // Under wastage-prevention-weighted safe selection, B-AT-RISK wins first (expiryPreventionScore=30 vs 0, shelfLifeScore=15 vs 5).
+    expect(plan.proposals[0]).toMatchObject({
+      sourceFacilityId: 'DON-WASTE-HIGH',
+      batchId: 'B-AT-RISK',
+      transferUnits: 24,
+      wastagePreventedUnits: 24,
+    });
+  });
 });

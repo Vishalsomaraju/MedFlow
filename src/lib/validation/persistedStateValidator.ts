@@ -1,148 +1,76 @@
-import type { ScenarioDataset, TransferStatus, ValidationResult } from '@shared/contracts/domain';
-import type { TransferCapReason, TransferProposal } from '@shared/contracts/redistribution';
-import { isValidIsoDate } from '@/lib/compute/assertions';
+import type { ScenarioDataset, TransferStatus, ValidationIssue, ValidationResult } from '@shared/contracts/domain';
 import { isPlainRecord, readBoundedString, readInteger } from '@/lib/validation/primitives';
 import { validateScenarioDataset } from '@/lib/validation/scenarioValidator';
 
+export type PersistedOverrideStatus = Extract<TransferStatus, 'approved' | 'dispatched' | 'rejected'>;
+
+export interface PersistedProposalOverride {
+  readonly id: string;
+  readonly status: PersistedOverrideStatus;
+  readonly scenarioVersion: number;
+}
+
 export interface PersistedSimulationPayload {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly scenarioId: string;
   readonly scenario: ScenarioDataset;
-  readonly proposals: readonly TransferProposal[];
+  readonly proposalOverrides: readonly PersistedProposalOverride[];
 }
 
-const VALID_STATUSES = new Set<TransferStatus>([
-  'proposed',
+const VALID_OVERRIDE_STATUSES = new Set<PersistedOverrideStatus>([
   'approved',
   'dispatched',
-  'received',
   'rejected',
-  'stale',
 ]);
-const VALID_CAP_REASONS = new Set<TransferCapReason>([
-  'recipient_gap',
-  'donor_surplus',
-  'batch_quantity',
-  'route_capacity',
-]);
+const ALLOWED_TOP_KEYS = new Set(['schemaVersion', 'scenarioId', 'scenario', 'proposalOverrides']);
+const ALLOWED_OVERRIDE_KEYS = new Set(['id', 'status', 'scenarioVersion']);
 
-function isNonEmptyString(val: unknown, maxLen: number): val is string {
-  return typeof val === 'string' && val.trim().length > 0 && val.length <= maxLen;
-}
-
-function isNonNegativeInt(val: unknown): val is number {
-  return typeof val === 'number' && Number.isInteger(val) && val >= 0;
-}
-
-function isFiniteNonNeg(val: unknown): val is number {
-  return typeof val === 'number' && Number.isFinite(val) && val >= 0;
-}
-
-function isFiniteNumber(val: unknown): val is number {
-  return typeof val === 'number' && Number.isFinite(val);
-}
-
-function isValidPersistedProposal(
+function validateOverrideItem(
   raw: unknown,
-  expectedScenarioId: string,
-  scenario: ScenarioDataset | null,
-): raw is TransferProposal {
-  if (!isPlainRecord(raw)) return false;
-  if (!isNonEmptyString(raw['id'], 160)) return false;
-  if (raw['scenarioId'] !== expectedScenarioId) return false;
-  if (!isNonNegativeInt(raw['scenarioVersion'])) return false;
-
-  const status = raw['status'];
-  if (typeof status !== 'string' || !VALID_STATUSES.has(status as TransferStatus)) return false;
-
-  const cappedBy = raw['cappedBy'];
-  if (typeof cappedBy !== 'string' || !VALID_CAP_REASONS.has(cappedBy as TransferCapReason)) return false;
-
-  const src = raw['sourceFacilityId'];
-  const dst = raw['targetFacilityId'];
-  const med = raw['medicineId'];
-  const batchId = raw['batchId'];
-  const batchExpiryDate = raw['batchExpiryDate'];
-  const expectedReadyDate = raw['expectedReadyDate'];
+  expectedScenarioVersion: number,
+  seenIds: Set<string>,
+  idx: number,
+  issues: ValidationIssue[],
+): PersistedProposalOverride | null {
+  const path = `storage.proposalOverrides[${idx}]`;
+  if (!isPlainRecord(raw)) {
+    issues.push({ path, message: 'Override entry must be an object' });
+    return null;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!ALLOWED_OVERRIDE_KEYS.has(key)) {
+      issues.push({ path: `${path}.${key}`, message: `Unknown field '${key}' is not permitted` });
+    }
+  }
+  const id = readBoundedString(raw, 'id', `${path}.id`, 160, issues);
+  const statusRaw = raw['status'];
+  if (typeof statusRaw !== 'string' || !VALID_OVERRIDE_STATUSES.has(statusRaw as PersistedOverrideStatus)) {
+    issues.push({ path: `${path}.status`, message: "must be 'approved', 'dispatched', or 'rejected'" });
+  }
+  const scenarioVersion = readInteger(raw, 'scenarioVersion', `${path}.scenarioVersion`, 0, 1_000_000, issues);
+  if (scenarioVersion !== null && scenarioVersion !== expectedScenarioVersion) {
+    issues.push({ path: `${path}.scenarioVersion`, message: `Stale override version (expected ${expectedScenarioVersion})` });
+  }
+  if (id !== null) {
+    if (seenIds.has(id)) {
+      issues.push({ path: `${path}.id`, message: `Duplicate override proposal id '${id}'` });
+    }
+    seenIds.add(id);
+  }
   if (
-    !isNonEmptyString(src, 40) ||
-    !isNonEmptyString(dst, 40) ||
-    src === dst ||
-    !isNonEmptyString(med, 40) ||
-    !isNonEmptyString(batchId, 60) ||
-    !isNonEmptyString(raw['unit'], 40) ||
-    typeof batchExpiryDate !== 'string' ||
-    !isValidIsoDate(batchExpiryDate) ||
-    typeof expectedReadyDate !== 'string' ||
-    !isValidIsoDate(expectedReadyDate) ||
-    raw['currency'] !== 'USD'
+    id === null ||
+    typeof statusRaw !== 'string' ||
+    !VALID_OVERRIDE_STATUSES.has(statusRaw as PersistedOverrideStatus) ||
+    scenarioVersion === null ||
+    scenarioVersion !== expectedScenarioVersion
   ) {
-    return false;
+    return null;
   }
-
-  if (scenario) {
-    const hasSrc = scenario.facilities.some((f) => f.id === src);
-    const hasDst = scenario.facilities.some((f) => f.id === dst);
-    const hasMed = scenario.medicines.some((m) => m.id === med);
-    if (!hasSrc || !hasDst || !hasMed) return false;
-  }
-
-  const intFields = [
-    raw['transferUnits'],
-    raw['donorStockBeforeUnits'],
-    raw['donorStockAfterUnits'],
-    raw['donorProtectedReserveUnits'],
-    raw['recipientStockBeforeUnits'],
-    raw['recipientStockAfterUnits'],
-    raw['routeMaxCapacityUnits'],
-    raw['routeRemainingCapacityBefore'],
-    raw['routeRemainingCapacityAfter'],
-    raw['wastagePreventedUnits'],
-  ];
-  if (!isNonNegativeInt(raw['transferUnits']) || (raw['transferUnits'] as number) <= 0) return false;
-  if (!intFields.every(isNonNegativeInt)) return false;
-
-  const nullableCoverOk =
-    (raw['donorDaysOfCoverBefore'] === null || isFiniteNonNeg(raw['donorDaysOfCoverBefore'])) &&
-    (raw['donorDaysOfCoverAfter'] === null || isFiniteNonNeg(raw['donorDaysOfCoverAfter']));
-  if (!nullableCoverOk) return false;
-
-  const finiteFields = [
-    raw['batchDaysUntilExpiry'],
-    raw['recipientDaysOfCoverBefore'],
-    raw['recipientDaysOfCoverAfter'],
-    raw['transitHours'],
-    raw['handlingBufferHours'],
-    raw['effectiveDeliveryDays'],
-    raw['arrivalMarginBeforeStockoutDays'],
-    raw['expiryRemainingDaysAfterHandling'],
-    raw['transferCost'],
-    raw['feasibilityScore'],
-  ];
-  if (!finiteFields.every(isFiniteNumber)) return false;
-
-  if (typeof raw['coldChainRequired'] !== 'boolean' || typeof raw['coldChainCompatible'] !== 'boolean') {
-    return false;
-  }
-
-  const reasons = raw['eligibilityReasonCodes'];
-  if (!Array.isArray(reasons) || reasons.length === 0 || reasons.length > 20 || !reasons.every((r) => isNonEmptyString(r, 80))) {
-    return false;
-  }
-
-  const sb = raw['scoreBreakdown'];
-  if (
-    !isPlainRecord(sb) ||
-    !isFiniteNumber(sb['totalScore']) ||
-    !isFiniteNumber(sb['urgencyScore']) ||
-    !isFiniteNumber(sb['expiryPreventionScore']) ||
-    !isFiniteNumber(sb['shelfLifeScore']) ||
-    !isFiniteNumber(sb['transitPenalty'])
-  ) {
-    return false;
-  }
-
-  return true;
+  return {
+    id,
+    status: statusRaw as PersistedOverrideStatus,
+    scenarioVersion,
+  };
 }
 
 export function validatePersistedSimulation(
@@ -152,8 +80,13 @@ export function validatePersistedSimulation(
   if (!isPlainRecord(input)) {
     return { ok: false, issues: [{ path: 'storage', message: 'Persisted payload must be an object' }] };
   }
-  const issues: { path: string; message: string }[] = [];
-  const schemaVersion = readInteger(input, 'schemaVersion', 'storage.schemaVersion', 1, 1, issues);
+  const issues: ValidationIssue[] = [];
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_TOP_KEYS.has(key)) {
+      issues.push({ path: `storage.${key}`, message: `Unknown field '${key}' is not permitted` });
+    }
+  }
+  const schemaVersion = readInteger(input, 'schemaVersion', 'storage.schemaVersion', 2, 2, issues);
   const scenarioId = readBoundedString(input, 'scenarioId', 'storage.scenarioId', 60, issues);
   if (scenarioId !== null && scenarioId !== expectedScenarioId) {
     issues.push({ path: 'storage.scenarioId', message: `Expected '${expectedScenarioId}'` });
@@ -166,33 +99,35 @@ export function validatePersistedSimulation(
     issues.push({ path: 'storage.scenario.id', message: `Expected '${expectedScenarioId}'` });
   }
 
-  const validScenario = scenarioCheck.ok ? scenarioCheck.value : null;
-  const validProposals: TransferProposal[] = [];
-  const rawProposals = input['proposals'];
-  if (!Array.isArray(rawProposals) || rawProposals.length > 200) {
-    issues.push({ path: 'storage.proposals', message: 'Proposals must be a bounded array' });
-  } else {
-    for (let i = 0; i < rawProposals.length; i += 1) {
-      const item = rawProposals[i];
-      if (!isValidPersistedProposal(item, expectedScenarioId, validScenario)) {
-        issues.push({ path: `storage.proposals[${i}]`, message: 'Invalid persisted proposal item' });
-      } else {
-        validProposals.push(item);
-      }
+  const overrides: PersistedProposalOverride[] = [];
+  const rawOverrides = input['proposalOverrides'];
+  if (!Array.isArray(rawOverrides) || rawOverrides.length > 200) {
+    issues.push({ path: 'storage.proposalOverrides', message: 'proposalOverrides must be a bounded array' });
+  } else if (scenarioCheck.ok) {
+    const seenIds = new Set<string>();
+    for (let i = 0; i < rawOverrides.length; i += 1) {
+      const parsed = validateOverrideItem(
+        rawOverrides[i],
+        scenarioCheck.value.version,
+        seenIds,
+        i,
+        issues,
+      );
+      if (parsed) overrides.push(parsed);
     }
   }
 
-  if (issues.length > 0 || schemaVersion !== 1 || !scenarioCheck.ok || !Array.isArray(rawProposals)) {
+  if (issues.length > 0 || schemaVersion !== 2 || !scenarioCheck.ok || !Array.isArray(rawOverrides)) {
     return { ok: false, issues };
   }
 
   return {
     ok: true,
     value: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       scenarioId: expectedScenarioId,
       scenario: scenarioCheck.value,
-      proposals: validProposals,
+      proposalOverrides: overrides,
     },
   };
 }

@@ -23,14 +23,85 @@ export interface SupplyExplanation {
   readonly cached: boolean;
 }
 
+export interface TrustedBatchFact {
+  readonly batchId: string;
+  readonly facilityId: string;
+  readonly medicineId: string;
+  readonly quantityUnits: number;
+  readonly expiryDate: string;
+  readonly atRiskWastageUnits: number;
+}
+
+export interface TrustedInventoryLineFact {
+  readonly facilityId: string;
+  readonly medicineId: string;
+  readonly usableStockUnits: number;
+  readonly expiredStockUnits: number;
+  readonly unit: string;
+  readonly forecastDailyDemand: number | null;
+  readonly effectiveDaysOfCover: number | null;
+  readonly leadTimeDays: number;
+  readonly riskLevel: string;
+  readonly inventoryPositionUnits: number;
+  readonly reorderPointUnits: number | null;
+  readonly targetStockUnits: number | null;
+  readonly recommendedOrderUnits: number;
+  readonly orderByDays: number | null;
+  readonly estimatedOrderCost: number;
+  readonly bridgeShortageUnits: number;
+  readonly receiptArrivalDates: readonly string[];
+  readonly batches: readonly TrustedBatchFact[];
+  readonly numbers: readonly number[];
+  readonly dates: readonly string[];
+}
+
+export interface TrustedProposalFact {
+  readonly id: string;
+  readonly sourceFacilityId: string;
+  readonly targetFacilityId: string;
+  readonly medicineId: string;
+  readonly batchId: string;
+  readonly batchExpiryDate: string;
+  readonly expectedReadyDate: string;
+  readonly transferUnits: number;
+  readonly unit: string;
+  readonly status: TransferStatus;
+  readonly cappedBy: string;
+  readonly donorStockBeforeUnits: number;
+  readonly donorStockAfterUnits: number;
+  readonly donorProtectedReserveUnits: number;
+  readonly recipientStockBeforeUnits: number;
+  readonly recipientStockAfterUnits: number;
+  readonly recipientDaysOfCoverBefore: number;
+  readonly recipientDaysOfCoverAfter: number;
+  readonly wastagePreventedUnits: number;
+  readonly numbers: readonly number[];
+  readonly dates: readonly string[];
+}
+
+export interface TrustedRejectionFact {
+  readonly sourceFacilityId: string;
+  readonly targetFacilityId: string;
+  readonly medicineId: string;
+  readonly batchId?: string;
+  readonly reasonCode: string;
+  readonly numbers: readonly number[];
+}
+
 export interface TrustedExplanationFacts {
   readonly scenarioId: string;
   readonly scenarioName: string;
+  readonly scenarioVersion: number;
   readonly referenceDate: string;
   readonly currency: string;
   readonly knownIds: readonly string[];
   readonly knownDates: readonly string[];
   readonly knownNumbers: readonly number[];
+  readonly facilityIds: readonly string[];
+  readonly medicineIds: readonly string[];
+  readonly batchIds: readonly string[];
+  readonly proposalIds: readonly string[];
+  readonly inventoryLines: readonly TrustedInventoryLineFact[];
   readonly atRiskFacilities: readonly {
     readonly facilityId: string;
     readonly medicineId: string;
@@ -41,29 +112,8 @@ export interface TrustedExplanationFacts {
     readonly leadTimeDays: number;
     readonly riskLevel: string;
   }[];
-  readonly proposals: readonly {
-    readonly id: string;
-    readonly sourceFacilityId: string;
-    readonly targetFacilityId: string;
-    readonly medicineId: string;
-    readonly batchId: string;
-    readonly transferUnits: number;
-    readonly unit: string;
-    readonly status: TransferStatus;
-    readonly cappedBy: string;
-    readonly donorStockAfterUnits: number;
-    readonly donorProtectedReserveUnits: number;
-    readonly recipientDaysOfCoverBefore: number;
-    readonly recipientDaysOfCoverAfter: number;
-    readonly wastagePreventedUnits: number;
-  }[];
-  readonly rejections: readonly {
-    readonly sourceFacilityId: string;
-    readonly targetFacilityId: string;
-    readonly medicineId: string;
-    readonly batchId?: string;
-    readonly reasonCode: string;
-  }[];
+  readonly proposals: readonly TrustedProposalFact[];
+  readonly rejections: readonly TrustedRejectionFact[];
   readonly procurementActions: readonly {
     readonly facilityId: string;
     readonly medicineId: string;
@@ -75,4 +125,5 @@ export interface TrustedExplanationFacts {
     readonly orderByDays: number | null;
     readonly estimatedOrderCost: number;
   }[];
+  readonly networkNumbers: readonly number[];
 }

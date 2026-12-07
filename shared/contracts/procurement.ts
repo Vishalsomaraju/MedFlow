@@ -6,6 +6,9 @@ export type ProcurementReasonCode =
   | 'AT_OR_BELOW_ROP'
   | 'ABOVE_ROP'
   | 'COMMITTED_RECEIPT_COUNTED'
+  | 'COMMITTED_RECEIPT_AFTER_STOCKOUT'
+  | 'RECEIPT_AT_STOCKOUT_BOUNDARY'
+  | 'BRIDGE_SHORTAGE_REQUIRED'
   | 'APPROVED_TRANSFER_COUNTED'
   | 'PENDING_PROPOSALS_EXCLUDED'
   | 'OUTBOUND_ALLOCATION_SUBTRACTED'
@@ -13,12 +16,27 @@ export type ProcurementReasonCode =
 
 export interface InventoryPositionBreakdown {
   readonly usableOnHandUnits: number;
+  readonly committedReceiptsBeforeStockoutUnits: number;
+  readonly committedReceiptsAfterStockoutUnits: number;
+  readonly approvedTransfersBeforeStockoutUnits: number;
+  readonly approvedTransfersAfterStockoutUnits: number;
+  /** Backwards-compatible pre-stockout committed receipt sum (= committedReceiptsBeforeStockoutUnits). */
   readonly committedReceiptsBeforeNeedUnits: number;
+  /** Sum of approved/dispatched inbound transfers within target-stock procurement horizon. */
   readonly approvedOrDispatchedInboundUnits: number;
   readonly pendingProposalsExcludedUnits: number;
   readonly allocatedOutboundUnits: number;
   readonly expiredStockExcludedUnits: number;
+  readonly preStockoutPositionUnits: number;
   readonly inventoryPositionUnits: number;
+}
+
+export interface BridgeShortageProjection {
+  readonly required: boolean;
+  readonly bridgeUnits: number;
+  readonly preStockoutRunwayDays: number | null;
+  readonly nextArrivalDays: number | null;
+  readonly boundaryArrivalAtStockout: boolean;
 }
 
 export interface ProcurementAssumptions {
@@ -28,6 +46,7 @@ export interface ProcurementAssumptions {
   readonly leadTimeDays: number;
   readonly safetyStockDays: number;
   readonly targetCoverageDays: number;
+  readonly procurementHorizonDays: number;
   readonly pendingProposalsCountedAsSupply: false;
 }
 
@@ -37,6 +56,7 @@ export interface ProcurementRecommendation {
   readonly state: 'unknown_demand' | 'no_demand' | 'evaluated';
   readonly forecastDailyDemand: number | null;
   readonly inventoryPosition: InventoryPositionBreakdown;
+  readonly bridgeShortage: BridgeShortageProjection;
   readonly reorderPointUnits: number | null;
   readonly targetStockUnits: number | null;
   readonly recommendedOrderUnits: number;

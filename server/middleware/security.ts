@@ -43,7 +43,7 @@ export function createCorsMiddleware(allowedOrigins: readonly string[]): Request
   };
 }
 
-export const jsonPayloadLimiter: RequestHandler = express.json({ limit: '32kb' });
+export const jsonPayloadLimiter: RequestHandler = express.json({ limit: '16kb' });
 
 interface RateBucket {
   count: number;

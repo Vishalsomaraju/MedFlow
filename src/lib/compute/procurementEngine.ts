@@ -14,12 +14,12 @@ import type {
   ProcurementRecommendation,
 } from '@shared/contracts/procurement';
 import type { TransferProposal } from '@shared/contracts/redistribution';
+import { assertNonNegativeFinite, assertPositiveFinite, roundTo } from './assertions';
 import {
-  assertNonNegativeFinite,
-  assertPositiveFinite,
-  daysBetweenIsoDates,
-  roundTo,
-} from './assertions';
+  appendSupplyPositionReasons,
+  computeTimePhasedSupply,
+  evaluateBridgeShortage,
+} from './procurementPosition';
 
 export function computeReorderPointUnits(
   forecastDailyDemand: number,
@@ -47,60 +47,10 @@ export function computeInventoryPosition(
   medicine: Medicine,
   proposals: readonly TransferProposal[],
   referenceDate: string,
+  policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
 ): InventoryPositionBreakdown {
-  const needHorizonDays =
-    stockout.state === 'forecasted'
-      ? Math.max(stockout.unassistedDaysOfCover, medicine.leadTimeDays)
-      : medicine.leadTimeDays;
-
-  let committedReceiptsBeforeNeedUnits = 0;
-  for (const receipt of record.incomingReceipts) {
-    if (receipt.status !== 'committed' || receipt.medicineId !== record.medicineId) continue;
-    const arrivalDays = daysBetweenIsoDates(referenceDate, receipt.expectedArrivalDate);
-    if (arrivalDays >= 0 && arrivalDays <= needHorizonDays) {
-      committedReceiptsBeforeNeedUnits += receipt.quantityUnits;
-    }
-  }
-
-  let approvedOrDispatchedInboundUnits = 0;
-  let pendingProposalsExcludedUnits = 0;
-  let allocatedOutboundUnits = 0;
-
-  for (const proposal of proposals) {
-    if (proposal.medicineId !== record.medicineId) continue;
-    if (proposal.targetFacilityId === record.facilityId) {
-      if (proposal.status === 'approved' || proposal.status === 'dispatched') {
-        if (proposal.effectiveDeliveryDays <= needHorizonDays) {
-          approvedOrDispatchedInboundUnits += proposal.transferUnits;
-        }
-      } else if (proposal.status === 'proposed') {
-        pendingProposalsExcludedUnits += proposal.transferUnits;
-      }
-    }
-    if (proposal.sourceFacilityId === record.facilityId) {
-      if (proposal.status === 'proposed' || proposal.status === 'approved' || proposal.status === 'dispatched') {
-        allocatedOutboundUnits += proposal.transferUnits;
-      }
-    }
-  }
-
-  const inventoryPositionUnits = Math.max(
-    0,
-    stockout.usableStockUnits +
-      committedReceiptsBeforeNeedUnits +
-      approvedOrDispatchedInboundUnits -
-      allocatedOutboundUnits,
-  );
-
-  return {
-    usableOnHandUnits: stockout.usableStockUnits,
-    committedReceiptsBeforeNeedUnits,
-    approvedOrDispatchedInboundUnits,
-    pendingProposalsExcludedUnits,
-    allocatedOutboundUnits,
-    expiredStockExcludedUnits: stockout.expiredStockUnits,
-    inventoryPositionUnits,
-  };
+  const targetHorizonDays = medicine.leadTimeDays + policy.procurementTargetCoverageDays;
+  return computeTimePhasedSupply(record, stockout, proposals, referenceDate, targetHorizonDays).breakdown;
 }
 
 function buildAssumptions(
@@ -115,18 +65,9 @@ function buildAssumptions(
     leadTimeDays: medicine.leadTimeDays,
     safetyStockDays: policy.procurementSafetyStockDays,
     targetCoverageDays: policy.procurementTargetCoverageDays,
+    procurementHorizonDays: medicine.leadTimeDays + policy.procurementTargetCoverageDays,
     pendingProposalsCountedAsSupply: false,
   };
-}
-
-function appendSupplyPositionReasons(
-  pos: InventoryPositionBreakdown,
-  reasons: ProcurementReasonCode[],
-): void {
-  if (pos.committedReceiptsBeforeNeedUnits > 0) reasons.push('COMMITTED_RECEIPT_COUNTED');
-  if (pos.approvedOrDispatchedInboundUnits > 0) reasons.push('APPROVED_TRANSFER_COUNTED');
-  if (pos.pendingProposalsExcludedUnits > 0) reasons.push('PENDING_PROPOSALS_EXCLUDED');
-  if (pos.allocatedOutboundUnits > 0) reasons.push('OUTBOUND_ALLOCATION_SUBTRACTED');
 }
 
 export function evaluateFacilityMedicineProcurement(
@@ -137,18 +78,21 @@ export function evaluateFacilityMedicineProcurement(
   proposals: readonly TransferProposal[],
   policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
 ): ProcurementRecommendation {
-  const inventoryPosition = computeInventoryPosition(
+  const targetHorizonDays = medicine.leadTimeDays + policy.procurementTargetCoverageDays;
+  const projection = computeTimePhasedSupply(
     record,
     stockout,
-    medicine,
     proposals,
     scenario.referenceDate,
+    targetHorizonDays,
   );
+  const inventoryPosition = projection.breakdown;
   const assumptions = buildAssumptions(scenario, medicine, policy);
   const reasons: ProcurementReasonCode[] = [];
-  appendSupplyPositionReasons(inventoryPosition, reasons);
 
   if (stockout.state === 'unknown_demand') {
+    const noBridge = evaluateBridgeShortage(projection, 0, medicine.leadTimeDays, false);
+    appendSupplyPositionReasons(inventoryPosition, noBridge, reasons);
     reasons.push('EMPTY_CONSUMPTION_HISTORY');
     return {
       facilityId: record.facilityId,
@@ -156,6 +100,7 @@ export function evaluateFacilityMedicineProcurement(
       state: 'unknown_demand',
       forecastDailyDemand: null,
       inventoryPosition,
+      bridgeShortage: noBridge,
       reorderPointUnits: null,
       targetStockUnits: null,
       recommendedOrderUnits: 0,
@@ -172,6 +117,8 @@ export function evaluateFacilityMedicineProcurement(
   }
 
   if (stockout.state === 'no_demand') {
+    const noBridge = evaluateBridgeShortage(projection, 0, medicine.leadTimeDays, false);
+    appendSupplyPositionReasons(inventoryPosition, noBridge, reasons);
     reasons.push('ZERO_FORECAST_DEMAND');
     return {
       facilityId: record.facilityId,
@@ -179,6 +126,7 @@ export function evaluateFacilityMedicineProcurement(
       state: 'no_demand',
       forecastDailyDemand: 0,
       inventoryPosition,
+      bridgeShortage: noBridge,
       reorderPointUnits: 0,
       targetStockUnits: 0,
       recommendedOrderUnits: 0,
@@ -202,17 +150,26 @@ export function evaluateFacilityMedicineProcurement(
     ? Math.max(0, targetStockUnits - inventoryPosition.inventoryPositionUnits)
     : 0;
 
+  const bridgeShortage = evaluateBridgeShortage(projection, demand, medicine.leadTimeDays, needsReorder);
+  appendSupplyPositionReasons(inventoryPosition, bridgeShortage, reasons);
+
   const inventoryDays = inventoryPosition.inventoryPositionUnits / demand;
   const orderByDays = Math.max(0, Math.floor(inventoryDays - medicine.leadTimeDays));
   const immediateThreshold = Math.ceil(demand * medicine.leadTimeDays);
-  const urgency: RiskLevel = !needsReorder
-    ? 'Healthy'
-    : inventoryPosition.inventoryPositionUnits <= immediateThreshold
-      ? 'Critical'
-      : 'Warning';
+  const urgency: RiskLevel = bridgeShortage.required
+    ? 'Critical'
+    : !needsReorder
+      ? bridgeShortage.boundaryArrivalAtStockout
+        ? 'Watch'
+        : 'Healthy'
+      : inventoryPosition.inventoryPositionUnits <= immediateThreshold
+        ? 'Critical'
+        : 'Warning';
 
   reasons.push(needsReorder ? 'AT_OR_BELOW_ROP' : 'ABOVE_ROP');
-  if (needsReorder && orderByDays === 0) reasons.push('IMMEDIATE_ORDER_REQUIRED');
+  if ((needsReorder && orderByDays === 0) || bridgeShortage.required) {
+    reasons.push('IMMEDIATE_ORDER_REQUIRED');
+  }
 
   return {
     facilityId: record.facilityId,
@@ -220,6 +177,7 @@ export function evaluateFacilityMedicineProcurement(
     state: 'evaluated',
     forecastDailyDemand: demand,
     inventoryPosition,
+    bridgeShortage,
     reorderPointUnits,
     targetStockUnits,
     recommendedOrderUnits,
@@ -268,6 +226,9 @@ export function buildProcurementPlan(
   recommendations.sort((a, b) => {
     const rankDiff = URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency];
     if (rankDiff !== 0) return rankDiff;
+    if (a.bridgeShortage.required !== b.bridgeShortage.required) {
+      return Number(b.bridgeShortage.required) - Number(a.bridgeShortage.required);
+    }
     const aDays = a.orderByDays ?? Number.POSITIVE_INFINITY;
     const bDays = b.orderByDays ?? Number.POSITIVE_INFINITY;
     if (aDays !== bDays) return aDays - bDays;

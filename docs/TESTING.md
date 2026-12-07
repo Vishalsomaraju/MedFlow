@@ -1,35 +1,49 @@
-# Testing Strategy & Verification Manifest — MedFlow
+# Testing Strategy, Coverage & Accessibility Manifest — MedFlow
 
-**Status:** Phase 8 Audit Complete (50/50 tests passing across 12 suites; 92.4% line/statement coverage)  
+**Status:** Phase 9 Verification Complete (`61/61` tests passing across `13` suites; `92.94%` line/statement coverage across measured `src/` and `server/` modules)  
 **Constitutional Reference:** [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) §10
 
 ---
 
 ## 1. Test Pyramid
-- `tests/unit/` — Pure deterministic domain invariants (stockout EMA/confidence/null-demand, FEFO timeline expiry, 11-constraint redistribution + rejection codes, target-stock procurement, transfer lifecycle & conservation, deterministic explanation, strict schema/type-guard validation, localStorage validation/recovery).
-- `tests/integration/` — Express 5 perimeter security, server-side fact recomputation, AI schema/entity/number grounding verification, timeout/outage fallback, rate limit, exact CORS, and CWE-209 safe errors.
-- `tests/ui/` — Standalone startup, 4-destination workflows, `localStorage` corrupt-state recovery, non-blocking explanation fallback, keyboard focus/skip-link attributes, WCAG labels/contrast baseline, and SVG screen-reader equivalents.
+- `tests/unit/` — Pure deterministic domain invariants (stockout EMA/confidence/null-demand, FEFO timeline expiry, 11-constraint redistribution + rejection codes + competing-batch policy, time-phased procurement & bridge-shortage math, safe inventory simulation mutations, transfer lifecycle & conservation, strict validation, scenario-derived `localStorage` `v2` restoration).
+- `tests/integration/` — Express 5 perimeter security, server-side fact recomputation, relational AI schema/entity/number/date/status verification, timeout/outage fallback, rate limit, `16kb` payload limit, exact CORS, Gemini HTTP transport (`fetch`), and CWE-209 safe errors.
+- `tests/ui/` — Standalone startup, 4-destination workflows, interactive simulation controls inside Facilities, confirmed destructive reset, `localStorage` corrupt-state recovery & write-failure warning visibility, non-blocking explanation fallback + strict HTTP 200 payload checks, and semantic SVG screen-reader equivalents.
 
-## 2. Active Suites (`12` Files, `50` Tests)
+## 2. Active Suites (`13` Files, `61` Tests)
 - `tests/unit/stockoutEngine.test.ts` (`7` tests) — EMA calculation (`alpha = 0.35` and `1.0`), benchmark/regional scenarios, empty history (`unknown_demand`), zero demand (`no_demand`), zero stock, expired batch exclusion, committed vs uncommitted/late/past-due inbound receipts, lead-time risk thresholds, confidence separation, and `RangeError` guards.
 - `tests/unit/expiryEngine.test.ts` (`6` tests) — Single-batch boundaries, multi-batch FEFO timeline without expired-unit timeline drift, same-day `batchId` tie-break, high-demand single-pass consumption, zero demand, empty demand history, already-expired batch quarantine, fractional value rounding, input immutability, and `RangeError` guards.
-- `tests/unit/redistributionEngine.test.ts` (`6` tests) — Benchmark 5-proposal & Regional 4-proposal outcomes, all 11 hard constraints in pass/fail states (`IDENTITY_MISMATCH`, `TARGET_STORAGE_UNAVAILABLE`, `COLD_CHAIN_UNSUPPORTED`, `BATCH_EXPIRES_BEFORE_ARRIVAL`, `ARRIVAL_AFTER_STOCKOUT`, `INSUFFICIENT_SURPLUS`, `DONOR_RESERVE_BREACH`, `NO_ROUTE`, `UNKNOWN_DONOR_DEMAND`, `BATCH_EXPIRED`, `BATCH_QUANTITY_TOO_LOW`), named `donorSafetyBufferDays`, batch-level cap, multi-recipient reservation without double allocation, existing active proposal reservations, and full network safety invariants.
-- `tests/unit/procurementEngine.test.ts` (`3` tests) — ROP and target-stock replenishment (zero EOQ mislabelling), exclusion of pending `'proposed'` transfers from guaranteed inbound supply, inclusion of `'approved'`/`'dispatched'` transfers, committed receipt timing, outbound allocation subtraction, expired stock exclusion, and zero/unknown demand handling.
-- `tests/unit/transferLifecycle.test.ts` (`5` tests) — Legal `proposed -> approved -> dispatched -> received` and `reject` transitions, illegal transition blocking, repeated action idempotency, stale proposal version rejection, donor surplus reallocation to secondary recipients upon rejection + terminal status preservation across version bumps, exact batch identity/expiry preservation, provenance conflict blocking, network quantity conservation, and post-transfer recalculation.
+- `tests/unit/redistributionEngine.test.ts` (`7` tests) — Benchmark 5-proposal & Regional 4-proposal outcomes, all 11 hard constraints in pass/fail states, named `donorSafetyBufferDays`, batch-level cap, multi-recipient reservation without double allocation, active proposal reservations, and wastage-prevention-weighted competing-batch policy verification.
+- `tests/unit/procurementEngine.test.ts` (`4` tests) — ROP and target-stock replenishment (zero EOQ mislabelling), time-phased supply projection across receipts before stockout / exactly at stockout boundary / between stockout and lead time / after lead time, chronological multi-receipt evaluation, approved transfers arriving before vs. after stockout, `bridgeShortage` calculation, pending `'proposed'` transfer exclusion, outbound subtraction, zero/unknown demand handling.
+- `tests/unit/inventorySimulation.test.ts` (`4` tests) — Immediate and scheduled shipment receipts, future receipts held unusable until simulated arrival date, duplicate batch ID & invalid input rejection, FEFO multi-batch consumption preserving expired batches and prior history, non-mutating demand observation appends, and no synthetic stock creation.
+- `tests/unit/transferLifecycle.test.ts` (`6` tests) — Legal `proposed -> approved -> dispatched -> received` and `reject` transitions, illegal transition blocking, repeated action idempotency, stale version rejection, prior `received` history retention across multiple receipts, donor surplus reallocation upon rejection + terminal status preservation across version bumps, provenance preservation, and conservation.
 - `tests/unit/scenarioValidation.test.ts` (`5` tests) — Valid benchmark/regional scenarios & policy defaults, rejects `currentStock` drift, duplicate IDs, invalid ISO dates, self-routes, non-simulated flags, unsupported currencies, and checks exact medicine identity.
-- `tests/unit/storageService.test.ts` (`2` tests) — Versioned `localStorage` persistence and safe fallback recovery on corrupt JSON, invalid schemas, and tampered/incomplete persisted `TransferProposal` records.
+- `tests/unit/storageService.test.ts` (`4` tests) — `v2` minimal override persistence, scenario-derived regeneration via `restoreScenarioWithOverrides`, retention of `received` batch provenance after reload, rejection of corrupt JSON, legacy `v1` schemas, tampered full proposals, unknown/duplicate/stale/illegal overrides, tampered batch IDs/expiries, and multi-proposal over-allocation prevention.
 - `tests/integration/health.test.ts` (`2` tests) — Express 5 `createApp()` `/api/health`, Helmet headers, absence of wildcard CORS, and JSON 404 handling.
-- `tests/integration/explanationsApi.test.ts` (`6` tests) — Server-side scenario recomputation without Gemini key, `proposalOverrides` recalculation, unknown-field `400` rejection, `>32kb` payload `413`, exact CORS allowlist `403`, rate limit `429`, and generic CWE-209 `500`.
-- `tests/integration/aiGuardrails.test.ts` (`3` tests) — Grounded Gemini JSON + SHA-256 cache hit, timeout/outage deterministic fallback, malformed JSON/HTML/clinical-substitution rejection, hallucinated ID/number rejection, and zero secret/prompt logging.
+- `tests/integration/explanationsApi.test.ts` (`6` tests) — Server-side scenario recomputation without Gemini key, `proposalOverrides` recalculation, unknown-field `400` rejection, `>16kb` payload `413`, exact CORS allowlist `403`, rate limit `429`, and generic CWE-209 `500`.
+- `tests/integration/aiGuardrails.test.ts` (`4` tests) — Grounded relational Gemini JSON + cache hit, rejection of wrong-facility numbers, wrong-medicine proposals, wrong-batch quantities, contradictory transfer statuses, unsupported dates, hallucinated facilities/proposals, comma-split `1,000`, unexpected fields, excessive output, malformed JSON, HTML, and clinical substitution; timeout/outage fallback and mocked-fetch `createFetchGeminiTransport` execution without secret logging.
 - `tests/ui/appShell.test.tsx` (`1` test) — App shell identity, simulated notice, non-clinical disclaimer, semantic landmarks, skip-link `tabIndex="-1"` target, and SVG screen-reader table twins.
-- `tests/ui/workflow.test.tsx` (`4` tests) — End-to-end Benchmark workflow (`Overview -> Facilities -> Medicines -> Decisions`), FEFO batch disclosure, `Approve -> Dispatch -> Receive & Move Batch` recalculation, `Reset simulation`, Regional scenario cold-chain/arrival rejections, corrupt `localStorage` alert recovery, and non-blocking explanation fallback when API is offline.
+- `tests/ui/workflow.test.tsx` (`5` tests) — End-to-end Benchmark workflow (`Overview -> Facilities -> Medicines -> Decisions`), interactive Simulation Controls inside Facilities, `Approve -> Dispatch -> Receive & Move Batch`, two-step `Reset simulation -> Confirm reset`, Regional cold-chain/arrival rejections, corrupt `localStorage` alert recovery, non-blocking write-failure `Persistence warning`, and strict HTTP 200 API response rejection + offline fallback.
 
-## 3. Measured Coverage Summary (Phase 8, `@vitest/coverage-v8`)
-- **All Measured Files (`src/**`, `server/**`):** `92.4%` Statements | `77.33%` Branches | `94.3%` Functions | `92.4%` Lines
-- **Domain Core (`src/lib/compute/`):** `93.76%` Statements | `85.4%` Branches | `100%` Functions | `93.76%` Lines
-- **Backend Gateway (`server/`):** `90%` Statements (`app.ts` `89.79%`, `config.ts` `90.32%`, `security.ts` `90.42%`, `explanations.ts` `91.66%`, `explanationService.ts` `95.32%`, `explanationValidator.ts` `90.53%`)
+## 3. Measured Coverage Summary (Phase 9, `@vitest/coverage-v8`)
+Measured via `npm run test:coverage` with `coverage.include = ['src/**/*.{ts,tsx}', 'server/**/*.ts']` and `coverage.exclude = ['src/main.tsx', 'src/vite-env.d.ts', 'server/index.ts']`:
+- **All Measured Files:** `92.94%` Statements | `76.72%` Branches | `89.67%` Functions | `92.94%` Lines
+- **Domain Core (`src/lib/compute/`):** `93.21%` Statements | `83.66%` Branches | `98.38%` Functions | `93.21%` Lines
+- **Backend Gateway (`server/`):** `app.ts` `89.79%`, `config.ts` `90.32%`, `security.ts` `90.42%`, `explanations.ts` `91.66%`, `explanationService.ts` `94.38%`, `geminiClient.ts` `93.33%`, `explanationValidator.ts` `90.85%`
+- **Frontend UI & Services:** `App.tsx` `100%`, `AppShell.tsx` `99.38%`, `FacilitiesView.tsx` `96.92%`, `SimulationControls.tsx` `100%`, `MedicinesView.tsx` `100%`, `DecisionsView.tsx` `97.8%`, `OverviewView.tsx` `98.19%`, `storageService.ts` `87.75%`, `apiService.ts` `71.42%`
 
-## 4. Quality Gate Commands
+## 4. Accessibility Verification Audit
+
+| Area | Verification Method & What Was Checked |
+|---|---|
+| **Keyboard Navigation & Focus** | Code inspection + DOM attribute tests (`appShell.test.tsx`): native `<button>`, `<select>`, `<input>`, `<a href="#main-content">` skip link targeting `<main id="main-content" tabIndex={-1}>`, and global `:focus-visible` outline rule (`2px solid #34d399`) in `src/styles/index.css`. |
+| **Semantic Headings & Labels** | Verified `<h1>`–`<h4>` hierarchy across all 4 destinations (`Overview`, `Facilities`, `Medicines`, `Decisions`), `<nav aria-label="Primary destinations">`, `aria-current="page"`, explicit `<label htmlFor>` on all form/filter controls, and `aria-expanded` / `aria-controls` on disclosures. |
+| **Table Accessibility** | Semantic `<table>`, `<thead>`, `<th scope="col">`, and `aria-label` on screen-reader and nested FEFO breakdown tables. |
+| **Risk Beyond Colour** | `RiskBadge` and `TransferStatusBadge` render distinct geometric symbols (`▲`, `◆`, `●`, `✓`, `?`, etc.) plus explicit text labels alongside color classes. |
+| **SVG Screen-Reader Twins** | `RunwayChartSvg` pairs `aria-hidden="true"` SVG with an `sr-only` `<table>` (`verified in appShell.test.tsx`); `NetworkTopologySvg` pairs `aria-hidden="true"` SVG with an `sr-only` structured summary list. |
+| **Reduced Motion & Narrow Viewport** | `@media (prefers-reduced-motion: reduce)` rule present in `src/styles/index.css`; `overflow-x-auto` table wrappers and `grid-cols-1 sm:grid-cols-2` responsive grids verified by source inspection. **Note:** Computed CSS layout, real browser keyboard scrolling, and rendered contrast ratios were inspected statically rather than in a live browser/`axe-core` runner because Vitest runs under `jsdom`. |
+
+## 5. Quality Gate Commands
 ```bash
 npm run lint
 npm run typecheck

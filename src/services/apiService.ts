@@ -6,22 +6,49 @@ import type {
 } from '@shared/contracts/explanation';
 import type { TransferProposal } from '@shared/contracts/redistribution';
 
-function isStringList(raw: unknown): raw is readonly string[] {
-  return Array.isArray(raw) && raw.every((item) => typeof item === 'string');
+const ALLOWED_EXPLANATION_KEYS = new Set([
+  'summary',
+  'whyAtRisk',
+  'donorDecisions',
+  'quantityCaps',
+  'procurementGuidance',
+  'generatedBy',
+  'fallbackReason',
+  'cached',
+]);
+
+function isBoundedString(raw: unknown, maxLen: number): raw is string {
+  return typeof raw === 'string' && raw.trim().length > 0 && raw.length <= maxLen;
 }
 
-function isSupplyExplanation(raw: unknown): raw is SupplyExplanation {
-  if (typeof raw !== 'object' || raw === null) return false;
-  const obj = raw as Record<string, unknown>;
-  const gen = obj['generatedBy'];
+function isStringList(raw: unknown, maxItems = 12, maxItemLen = 300): raw is readonly string[] {
   return (
-    typeof obj['summary'] === 'string' &&
+    Array.isArray(raw) &&
+    raw.length > 0 &&
+    raw.length <= maxItems &&
+    raw.every((item) => isBoundedString(item, maxItemLen))
+  );
+}
+
+export function isSupplyExplanation(raw: unknown): raw is SupplyExplanation {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!ALLOWED_EXPLANATION_KEYS.has(key)) return false;
+  }
+  const gen = obj['generatedBy'];
+  const fallback = obj['fallbackReason'];
+  const fallbackOk = fallback === undefined || isBoundedString(fallback, 80);
+
+  return (
+    isBoundedString(obj['summary'], 500) &&
     isStringList(obj['whyAtRisk']) &&
     isStringList(obj['donorDecisions']) &&
     isStringList(obj['quantityCaps']) &&
     isStringList(obj['procurementGuidance']) &&
     (gen === 'deterministic' || gen === 'gemini') &&
-    typeof obj['cached'] === 'boolean'
+    typeof obj['cached'] === 'boolean' &&
+    fallbackOk
   );
 }
 

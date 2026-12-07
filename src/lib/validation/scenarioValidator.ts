@@ -99,6 +99,8 @@ function validateReceipts(
     const recMedId = readBoundedString(item, 'medicineId', `${rp}.medicineId`, 40, issues);
     const quantityUnits = readInteger(item, 'quantityUnits', `${rp}.quantityUnits`, 1, 1_000_000, issues);
     const expectedArrivalDate = readIsoDate(item, 'expectedArrivalDate', `${rp}.expectedArrivalDate`, issues);
+    const batchId = item['batchId'] !== undefined ? readBoundedString(item, 'batchId', `${rp}.batchId`, 60, issues) : undefined;
+    const expiryDate = item['expiryDate'] !== undefined ? readIsoDate(item, 'expiryDate', `${rp}.expiryDate`, issues) : undefined;
     const statusRaw = item['status'];
     if (statusRaw !== 'committed' && statusRaw !== 'planned' && statusRaw !== 'cancelled') {
       pushIssue(issues, `${rp}.status`, "must be 'committed', 'planned', or 'cancelled'");
@@ -112,7 +114,15 @@ function validateReceipts(
       pushIssue(issues, `${rp}.medicineId`, `receipt medicineId '${recMedId}' must match '${medicineId}'`);
     }
     if (id !== null && recMedId !== null && quantityUnits !== null && expectedArrivalDate !== null) {
-      receipts.push({ id, medicineId: recMedId, quantityUnits, expectedArrivalDate, status: statusRaw });
+      receipts.push({
+        id,
+        medicineId: recMedId,
+        quantityUnits,
+        expectedArrivalDate,
+        status: statusRaw,
+        ...(batchId ? { batchId } : {}),
+        ...(expiryDate ? { expiryDate } : {}),
+      });
     }
   }
   return receipts;
