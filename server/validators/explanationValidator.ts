@@ -34,7 +34,7 @@ const CONTROL_CHARS = new RegExp(
   `[${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`,
   'g',
 );
-const HTML_TAG_PATTERN = /<[a-z/][^>]*>/i;
+const HTML_TAG_PATTERN = /<[a-z!/][^>]*>/i;
 const CLINICAL_PATTERN = /\b(substitute|alternative drug|replace with|diagnos(e|is)|prescribe)\b/i;
 const ID_TOKEN_PATTERN = /\b(?:FAC|MED|BCH|XFER|PROP)-[A-Za-z0-9-]+\b/g;
 const ISO_DATE_PATTERN = /\b\d{4}-\d{2}-\d{2}\b/g;

@@ -153,4 +153,88 @@ describe('transferLifecycle', () => {
     expect(rec.ok).toBe(false);
     if (!rec.ok) expect(rec.code).toBe('BATCH_PROVENANCE_CONFLICT');
   });
+
+  it('frees donor surplus for secondary recipients when primary proposal is rejected and preserves terminal status across version bumps', () => {
+    const scenario: ScenarioDataset = {
+      id: 'reject-reallocate',
+      name: 'Reject Reallocation Test (Simulated)',
+      isSimulated: true,
+      referenceDate: '2026-01-15',
+      currency: 'USD',
+      version: 1,
+      facilities: [
+        { id: 'FAC-DON', name: 'Donor (Simulated)', region: 'North', hasColdChain: true },
+        { id: 'FAC-R1', name: 'Recipient 1 (Simulated)', region: 'South', hasColdChain: true },
+        { id: 'FAC-R2', name: 'Recipient 2 (Simulated)', region: 'East', hasColdChain: true },
+      ],
+      medicines: [
+        {
+          id: 'MED-T',
+          name: 'Test Vial (Simulated)',
+          strength: '1 g',
+          dosageForm: 'Vial',
+          unit: 'vials',
+          storageRequirement: 'ambient',
+          leadTimeDays: 5,
+          unitCost: 10,
+        },
+      ],
+      routes: [
+        { fromFacilityId: 'FAC-DON', toFacilityId: 'FAC-R1', transitHours: 6, maxCapacityUnits: 100, supportsColdChain: true, transferCost: 10 },
+        { fromFacilityId: 'FAC-DON', toFacilityId: 'FAC-R2', transitHours: 6, maxCapacityUnits: 100, supportsColdChain: true, transferCost: 10 },
+      ],
+      inventory: [
+        {
+          facilityId: 'FAC-DON',
+          medicineId: 'MED-T',
+          consumptionHistory: [1, 1, 1, 1, 1, 1, 1],
+          batches: [{ id: 'B-DON-1', medicineId: 'MED-T', quantityUnits: 32, expiryDate: '2026-03-01' }],
+          incomingReceipts: [],
+        },
+        {
+          facilityId: 'FAC-R1',
+          medicineId: 'MED-T',
+          consumptionHistory: [2, 2, 2, 2, 2, 2, 2],
+          batches: [{ id: 'B-R1', medicineId: 'MED-T', quantityUnits: 6, expiryDate: '2026-03-01' }],
+          incomingReceipts: [],
+        },
+        {
+          facilityId: 'FAC-R2',
+          medicineId: 'MED-T',
+          consumptionHistory: [2, 2, 2, 2, 2, 2, 2],
+          batches: [{ id: 'B-R2', medicineId: 'MED-T', quantityUnits: 8, expiryDate: '2026-03-01' }],
+          incomingReceipts: [],
+        },
+      ],
+    };
+
+    const initial = recomputeNetworkState(scenario, DEFAULT_SUPPLY_POLICY);
+    expect(initial.redistribution.proposals).toHaveLength(1);
+    const p1 = initial.redistribution.proposals[0]!;
+    expect(p1.targetFacilityId).toBe('FAC-R1');
+    expect(p1.transferUnits).toBe(20);
+
+    // Rejecting P1 preserves P1 as rejected AND allows FAC-DON's 20u surplus to reallocate to FAC-R2
+    const afterReject = applyTransferAction(initial.scenario, initial.redistribution.proposals, p1.id, 'reject');
+    expect(afterReject.ok).toBe(true);
+    if (!afterReject.ok) return;
+    expect(afterReject.proposals.find((p) => p.id === p1.id)?.status).toBe('rejected');
+    const p2 = afterReject.proposals.find((p) => p.targetFacilityId === 'FAC-R2');
+    expect(p2).toBeDefined();
+    expect(p2?.transferUnits).toBe(20);
+    expect(p2?.status).toBe('proposed');
+
+    // Approve + receive P2 (bumping scenario.version to 2), then verify terminal P1 stays rejected (not overwritten to stale)
+    const app2 = applyTransferAction(afterReject.evaluation.scenario, afterReject.proposals, p2!.id, 'approve');
+    if (!app2.ok) return;
+    const rec2 = applyTransferAction(app2.evaluation.scenario, app2.proposals, p2!.id, 'receive');
+    expect(rec2.ok).toBe(true);
+    if (!rec2.ok) return;
+    const illegalOnTerminal = applyTransferAction(rec2.evaluation.scenario, afterReject.proposals, p1.id, 'approve');
+    expect(illegalOnTerminal.ok).toBe(false);
+    if (!illegalOnTerminal.ok) {
+      expect(illegalOnTerminal.code).toBe('ILLEGAL_STATUS_TRANSITION');
+      expect(illegalOnTerminal.proposals.find((p) => p.id === p1.id)?.status).toBe('rejected');
+    }
+  });
 });

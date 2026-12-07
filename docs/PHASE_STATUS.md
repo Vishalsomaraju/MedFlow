@@ -1,35 +1,55 @@
 # Phase Status — MedFlow
 
-**Current Phase:** Phase 7 — Thin Express API, optional Gemini and deterministic explanation fallback  
-**Phase Status:** Complete (Stopped after Phase 7; ready for Phase 8 final polish/hardening upon explicit instruction)  
+**Current Phase:** Phase 8 — Final security, correctness, accessibility, performance and deployment audit  
+**Phase Status:** Complete — All Phase 0–8 gates passed; ready for challenge release  
 **Constitutional Document Re-read:** [`MEDFLOW_RULES.md`](file:///E:/MedFlow/MEDFLOW_RULES.md) (lines 1–705)
 
 ---
 
-## 1. Completed Work in Phase 7
-* **Shared Explanation Contracts & Pure Deterministic Engine:**
-  * [`shared/contracts/explanation.ts`](file:///E:/MedFlow/shared/contracts/explanation.ts) — `ProposalStatusOverride`, `ExplanationRequest`, `SupplyExplanation`, and `TrustedExplanationFacts`.
-  * [`src/lib/compute/trustedFacts.ts`](file:///E:/MedFlow/src/lib/compute/trustedFacts.ts) & [`src/lib/compute/explanationEngine.ts`](file:///E:/MedFlow/src/lib/compute/explanationEngine.ts) — Extracts grounded IDs/dates/numbers from server/client `NetworkEvaluation` and generates structured deterministic explanations offline.
-* **Express 5 API, Security & Optional Gemini Gateway (`server/`):**
-  * [`server/config.ts`](file:///E:/MedFlow/server/config.ts) — Exact `ALLOWED_ORIGINS` parsing, server-only `GEMINI_API_KEY`, configurable timeout/rate limits, and explicit `TRUST_PROXY`.
-  * [`server/middleware/security.ts`](file:///E:/MedFlow/server/middleware/security.ts) — Helmet CSP, exact CORS allowlist (`403` on mismatch), `32kb` JSON limit (`413`), bounded IP rate limiter (`429`), and CWE-209 `safeErrorHandler` (`500`).
-  * [`server/validators/explanationValidator.ts`](file:///E:/MedFlow/server/validators/explanationValidator.ts) — Strict unknown-field rejection on `{ scenario, proposalOverrides, question }` plus strict JSON schema, HTML/clinical-phrase blocking, and ID/date/number grounding verification (`parseAndVerifyGeminiOutput`).
-  * [`server/services/explanationCache.ts`](file:///E:/MedFlow/server/services/explanationCache.ts), [`server/services/geminiClient.ts`](file:///E:/MedFlow/server/services/geminiClient.ts), [`server/services/explanationService.ts`](file:///E:/MedFlow/server/services/explanationService.ts), [`server/routes/explanations.ts`](file:///E:/MedFlow/server/routes/explanations.ts), and [`server/app.ts`](file:///E:/MedFlow/server/app.ts) — Independent server-side recomputation via `recomputeNetworkState`, bounded SHA-256 cache, optional Gemini fetch with `AbortSignal.timeout`, safe structured audit events, and deterministic fallback.
-* **Non-Blocking Frontend Integration (`src/`):**
-  * [`src/services/apiService.ts`](file:///E:/MedFlow/src/services/apiService.ts) & [`src/components/shared/ExplanationPanel.tsx`](file:///E:/MedFlow/src/components/shared/ExplanationPanel.tsx) wired into [`src/features/decisions/DecisionsView.tsx`](file:///E:/MedFlow/src/features/decisions/DecisionsView.tsx) — Renders deterministic explanation immediately and enhances prose optionally without blocking or altering calculations.
-* **Tests & Documentation:**
-  * Added [`tests/integration/explanationsApi.test.ts`](file:///E:/MedFlow/tests/integration/explanationsApi.test.ts) (`6` tests) and [`tests/integration/aiGuardrails.test.ts`](file:///E:/MedFlow/tests/integration/aiGuardrails.test.ts) (`3` tests); updated [`tests/ui/workflow.test.tsx`](file:///E:/MedFlow/tests/ui/workflow.test.tsx) (`4` tests).
-  * Updated [`docs/SECURITY.md`](file:///E:/MedFlow/docs/SECURITY.md), [`docs/TESTING.md`](file:///E:/MedFlow/docs/TESTING.md), [`tsconfig.json`](file:///E:/MedFlow/tsconfig.json), and [`tsconfig.server.json`](file:///E:/MedFlow/tsconfig.server.json).
+## 1. Phase Progression Summary
+
+| Phase | Scope | Status |
+|---|---|---|
+| **Phase 0** | Repository reconnaissance, requirements lock, Benchmark/Regional specs & ADR defaults | Complete |
+| **Phase 1** | React 19 + Vite 6 + Tailwind v4 + strict TypeScript + Express 5 + Oxlint + Vitest foundation | Complete |
+| **Phase 2** | Pure Stockout EMA engine, scenario validation & canonical types | Complete |
+| **Phase 3** | Batch-level cumulative FEFO expiry engine | Complete |
+| **Phase 4** | 11-constraint redistribution engine, donor reserve & deterministic allocation | Complete |
+| **Phase 5** | Target-stock procurement engine & atomic batch-preserving transfer lifecycle | Complete |
+| **Phase 6** | Minimal 4-destination React frontend, versioned `localStorage`, accessible SVGs & twins | Complete |
+| **Phase 7** | Thin Express 5 `/api/explanations`, server-side recomputation & optional grounded Gemini fallback | Complete |
+| **Phase 8** | Final domain, security, accessibility, performance, coverage, deployment & README audit | Complete |
 
 ---
 
-## 2. Verification Results
-* `npm run lint` (`oxlint src server shared tests vite.config.ts vitest.config.ts`) — Passed (`0` warnings, `0` errors across `67` files).
-* `npm run typecheck` (`tsconfig.app.json`, `tsconfig.server.json`, `tsconfig.test.json`) — Passed.
-* `npm run test:run` — Passed (`12` test files, `49` tests passed).
-* `npm run build` — Passed (`vite build` succeeded; `dist/assets/index-CG9Y6MP_.js` `337.20 kB`; `0` secret/server-package matches in client bundle).
+## 2. Phase 8 Audit Findings & Fixes
+
+* **Domain Correctness:**
+  * [`redistributionEngine.ts`](file:///E:/MedFlow/src/lib/compute/redistributionEngine.ts) & [`transferLifecycle.ts`](file:///E:/MedFlow/src/lib/compute/transferLifecycle.ts): Prevented rejected proposals from consuming donor surplus/batch capacity during recomputation so secondary eligible recipients can receive freed supply. Checked terminal (`received` / `rejected`) status transitions before `scenarioVersion` staleness checks so rejected proposals retain `'rejected'` instead of being overwritten to `'stale'`. Added regression test in [`transferLifecycle.test.ts`](file:///E:/MedFlow/tests/unit/transferLifecycle.test.ts).
+* **Security:**
+  * [`persistedStateValidator.ts`](file:///E:/MedFlow/src/lib/validation/persistedStateValidator.ts): Strengthened `isValidPersistedProposal` to validate every `TransferProposal` field (`scoreBreakdown`, `eligibilityReasonCodes`, `cappedBy`, currency, finite metrics, ISO dates, and scenario entity references) against tampered `localStorage` payloads. Added regression test in [`storageService.test.ts`](file:///E:/MedFlow/tests/unit/storageService.test.ts).
+  * [`explanationValidator.ts`](file:///E:/MedFlow/server/validators/explanationValidator.ts): Tightened `HTML_TAG_PATTERN` to also block HTML comments/declarations (`<!...>`).
+* **Accessibility & Responsiveness:**
+  * [`index.html`](file:///E:/MedFlow/index.html), [`AppShell.tsx`](file:///E:/MedFlow/src/components/layout/AppShell.tsx), [`OverviewView.tsx`](file:///E:/MedFlow/src/features/overview/OverviewView.tsx), [`DecisionsView.tsx`](file:///E:/MedFlow/src/features/decisions/DecisionsView.tsx), [`TransferDetailPanel.tsx`](file:///E:/MedFlow/src/features/decisions/TransferDetailPanel.tsx), [`ExplanationPanel.tsx`](file:///E:/MedFlow/src/components/shared/ExplanationPanel.tsx), and [`FacilitiesView.tsx`](file:///E:/MedFlow/src/features/facilities/FacilitiesView.tsx): Updated primary emerald white-text buttons/badges from `bg-emerald-600` (~3.77:1) to `bg-emerald-700` (~5.48:1 WCAG AA), fixed placeholder contrast (`slate-400`), added `tabIndex={-1}` to `<main id="main-content">`, added `aria-controls` / `id="transfer-detail-panel"`, labelled nested FEFO tables, and stacked Overview KPIs/inputs cleanly at 320px viewports.
+* **Code Hygiene & Tooling:**
+  * [`formatters.ts`](file:///E:/MedFlow/src/lib/format/formatters.ts): Replaced unused `Intl.NumberFormat` map lookup with cached currency/precision formatters.
+  * [`package.json`](file:///E:/MedFlow/package.json) & [`vitest.config.ts`](file:///E:/MedFlow/vitest.config.ts): Added `@vitest/coverage-v8` (`devDependencies`) and `npm run test:coverage`. Created comprehensive [`README.md`](file:///E:/MedFlow/README.md).
 
 ---
 
-## 3. Known Limitations & Next Phase
-* **Next Phase:** Phase 8 — End-to-end verification, documentation polish, `README.md`, and final release gate checks (stop here until explicitly instructed).
+## 3. Measured Phase 8 Verification Results
+
+* **`npm run lint`:** Passed (`0` warnings, `0` errors across `67` files).
+* **`npm run typecheck`:** Passed (`tsconfig.app.json`, `tsconfig.server.json`, `tsconfig.test.json`).
+* **`npm run test:coverage`:** Passed (`12` test files, `50` tests passed; `92.4%` Stmts / `77.33%` Branch / `94.3%` Funcs / `92.4%` Lines).
+* **`npm run build`:** Passed (`62` modules transformed; `dist/index.html` `0.78 kB`, CSS `21.71 kB`, JS `339.08 kB` / `97.70 kB` gzip).
+* **`npm audit --omit=dev`:** `0` production dependency vulnerabilities.
+* **Client Bundle Secret/Server-Package Scan:** `0` matches for `GEMINI_API_KEY`, `generativelanguage.googleapis.com`, `helmet`, `express`, or `dotenv` in `dist/assets/*.js`.
+
+---
+
+## 4. Known Limitations
+
+* Local browser `localStorage` persistence only (single-user simulation; no server DB or multi-user sync).
+* In-memory IP rate limiter resets across server restarts.
+* `server/services/geminiClient.ts` transport lines (`45–72`) are exercised through mock transports in automated tests; live Gemini API execution requires supplying a valid server `GEMINI_API_KEY`.

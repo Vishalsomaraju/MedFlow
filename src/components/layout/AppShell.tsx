@@ -105,7 +105,7 @@ export function AppShell(props: AppShellProps) {
                     onClick={() => onSelectDestination(dest.id)}
                     className={
                       active
-                        ? 'rounded border border-emerald-500 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white'
+                        ? 'rounded border border-emerald-400 bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white'
                         : 'rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500 hover:text-white'
                     }
                   >
@@ -122,7 +122,7 @@ export function AppShell(props: AppShellProps) {
         </nav>
       </header>
 
-      <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6">
         {recoveryNotice && (
           <div
             role="alert"

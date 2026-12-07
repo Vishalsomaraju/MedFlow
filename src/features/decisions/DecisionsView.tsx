@@ -144,8 +144,9 @@ export function DecisionsView({
                           <button
                             type="button"
                             aria-expanded={isOpen}
+                            aria-controls={isOpen ? 'transfer-detail-panel' : undefined}
                             onClick={() => onSelectProposalId(isOpen ? null : p.id)}
-                            className="rounded border border-emerald-500/60 bg-emerald-600/90 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+                            className="rounded border border-emerald-400/70 bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800"
                           >
                             {isOpen ? 'Close' : 'Inspect & Act'}
                           </button>

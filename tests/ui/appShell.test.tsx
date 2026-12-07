@@ -26,5 +26,6 @@ describe('App shell & accessibility baseline', () => {
     expect(
       screen.getByRole('table', { name: /Stock runway versus supplier lead time table/i }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 });

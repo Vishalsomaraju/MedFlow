@@ -7,22 +7,22 @@ import type {
 import type { ExpiryAction } from '@shared/contracts/expiry';
 import type { RejectionReasonCode, TransferCapReason } from '@shared/contracts/redistribution';
 
-const CURRENCY_FORMATTERS = new Map<SupportedCurrency, Intl.NumberFormat>();
+const CURRENCY_FORMATTERS = new Map<string, Intl.NumberFormat>();
 
 export function formatCurrency(amount: number, currency: SupportedCurrency = 'USD'): string {
-  let fmt = CURRENCY_FORMATTERS.get(currency);
+  const decimals = Number.isInteger(amount) ? 0 : 2;
+  const cacheKey = `${currency}:${decimals}`;
+  let fmt = CURRENCY_FORMATTERS.get(cacheKey);
   if (!fmt) {
     fmt = new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency,
-      maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
     });
-    CURRENCY_FORMATTERS.set(currency, fmt);
+    CURRENCY_FORMATTERS.set(cacheKey, fmt);
   }
-  if (Number.isInteger(amount)) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
-  }
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  return fmt.format(amount);
 }
 
 export function formatDays(days: number | null): string {

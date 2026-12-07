@@ -40,7 +40,7 @@ export function OverviewView({
           </span>
         </div>
 
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-3.5">
             <dt className="text-xs font-medium text-slate-400">At-Risk Stock Lines</dt>
             <dd className="mt-1 text-xl font-bold text-white">{atRiskItems.length}</dd>
@@ -156,7 +156,7 @@ export function OverviewView({
                   <button
                     type="button"
                     onClick={() => onInspectProposal(p.id)}
-                    className="rounded border border-emerald-500/60 bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+                    className="rounded border border-emerald-400/70 bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800"
                   >
                     Inspect transfer
                   </button>

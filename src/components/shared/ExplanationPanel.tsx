@@ -78,7 +78,7 @@ export function ExplanationPanel({ evaluation, proposals }: ExplanationPanelProp
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Optional focus note (e.g. cold-chain)"
-            className="w-56 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500"
+            className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-400 sm:w-56"
           />
           <button
             type="submit"

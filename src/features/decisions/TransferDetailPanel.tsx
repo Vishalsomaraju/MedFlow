@@ -37,6 +37,7 @@ export function TransferDetailPanel({
 
   return (
     <section
+      id="transfer-detail-panel"
       aria-label={`Transfer detail ${proposal.id}`}
       className="rounded-lg border border-slate-700 bg-slate-950 p-4 text-xs"
     >
@@ -152,7 +153,7 @@ export function TransferDetailPanel({
             <button
               type="button"
               onClick={() => onAction(proposal.id, 'approve')}
-              className="rounded border border-emerald-500 bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+              className="rounded border border-emerald-400/70 bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
             >
               Simulate Approve
             </button>

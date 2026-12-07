@@ -130,6 +130,17 @@ function buildRouteState(
   return { routeMap, routeCapacityRemaining };
 }
 
+function buildProposalId(
+  scenarioId: string,
+  version: number,
+  sourceFacilityId: string,
+  targetFacilityId: string,
+  medicineId: string,
+  batchId: string,
+): string {
+  return `XFER-${scenarioId}-v${version}-${sourceFacilityId}-${targetFacilityId}-${medicineId}-${batchId}`;
+}
+
 function buildProposalRecord(
   scenario: ScenarioDataset,
   opt: EligibleBatchCandidate,
@@ -152,7 +163,14 @@ function buildProposalRecord(
   const recipientDaysAfter = roundTo(recipientStockAfter / recipientDemand, 1);
 
   return {
-    id: `XFER-${scenario.id}-v${scenario.version}-${opt.donor.facilityId}-${opt.route.toFacilityId}-${medicine.id}-${opt.batchState.batch.id}`,
+    id: buildProposalId(
+      scenario.id,
+      scenario.version,
+      opt.donor.facilityId,
+      opt.route.toFacilityId,
+      medicine.id,
+      opt.batchState.batch.id,
+    ),
     scenarioId: scenario.id,
     scenarioVersion: scenario.version,
     sourceFacilityId: opt.donor.facilityId,
@@ -265,12 +283,26 @@ function allocateForRecipient(
       a.batchState.batch.id.localeCompare(b.batchState.batch.id),
   );
 
+  const rejectedProposalIds = new Set(
+    existingActiveProposals
+      .filter((p) => p.scenarioVersion === scenario.version && p.status === 'rejected')
+      .map((p) => p.id),
+  );
   const proposals: TransferProposal[] = [];
   let remainingGap = recipientGapUnits;
   let runningRecipientStock = startingEffectiveStock;
 
   for (const opt of eligibleOptions) {
     if (remainingGap < policy.minTransferUnits) break;
+    const candidateId = buildProposalId(
+      scenario.id,
+      scenario.version,
+      opt.donor.facilityId,
+      opt.route.toFacilityId,
+      targetMedicine.id,
+      opt.batchState.batch.id,
+    );
+    if (rejectedProposalIds.has(candidateId)) continue;
     const donorSurplus = computeDonorAvailableSurplus(opt.donor);
     const routeCap = routeCapacityRemaining.get(opt.routeKey) ?? 0;
     const batchQty = opt.batchState.remainingUnits;

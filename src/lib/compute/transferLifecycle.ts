@@ -53,7 +53,9 @@ export function recomputeNetworkState(
   const stockouts = predictAllStockouts(scenario, policy);
   const expiry = analyzeAllExpiryRisks(scenario, policy);
   const activeReservations = carriedProposals.filter(
-    (p) => p.scenarioVersion === scenario.version && (p.status === 'approved' || p.status === 'dispatched'),
+    (p) =>
+      p.scenarioVersion === scenario.version &&
+      (p.status === 'approved' || p.status === 'dispatched' || p.status === 'rejected'),
   );
   const redistribution = generateRedistributionPlan(
     scenario,
@@ -144,8 +146,21 @@ export function applyTransferAction(
     };
   }
 
+  if (target.status === 'received' || target.status === 'rejected') {
+    return {
+      ok: false,
+      code: 'ILLEGAL_STATUS_TRANSITION',
+      message: `Cannot perform '${action}' from terminal status '${target.status}'.`,
+      proposals,
+    };
+  }
+
   if (target.status === 'stale' || target.scenarioVersion !== scenario.version) {
-    const markedStale = proposals.map((p) => (p.id === proposalId && p.status !== 'received' ? { ...p, status: 'stale' as const } : p));
+    const markedStale = proposals.map((p) =>
+      p.id === proposalId && p.status !== 'received' && p.status !== 'rejected'
+        ? { ...p, status: 'stale' as const }
+        : p,
+    );
     return {
       ok: false,
       code: 'STALE_PROPOSAL_VERSION',

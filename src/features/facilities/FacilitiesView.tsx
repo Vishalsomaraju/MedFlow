@@ -215,7 +215,10 @@ function FragmentRow(props: FragmentRowProps) {
             {batches.length === 0 ? (
               <p className="text-xs text-slate-400">No batches currently held at this facility.</p>
             ) : (
-              <table className="w-full border-collapse text-left text-xs">
+              <table
+                aria-label={`FEFO batch breakdown for ${facilityLabel} ${medicineLabel}`}
+                className="w-full border-collapse text-left text-xs"
+              >
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400">
                     <th scope="col" className="py-1.5 pr-3">Batch ID</th>

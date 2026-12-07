@@ -38,6 +38,33 @@ describe('storageService', () => {
     expect(fromInvalid.recoveredFromError).toBe(true);
     expect(fromInvalid.scenario).toEqual(BENCHMARK_SCENARIO);
 
+    // Reject incomplete/tampered proposal missing UI/domain fields (e.g. eligibilityReasonCodes / scoreBreakdown)
+    window.localStorage.setItem(
+      'medflow:simulation:v1:benchmark',
+      JSON.stringify({
+        schemaVersion: 1,
+        scenarioId: 'benchmark',
+        scenario: BENCHMARK_SCENARIO,
+        proposals: [
+          {
+            id: 'XFER-tampered',
+            scenarioId: 'benchmark',
+            scenarioVersion: 1,
+            sourceFacilityId: 'FAC-B',
+            targetFacilityId: 'FAC-A',
+            medicineId: 'MED-X',
+            batchId: 'BCH-B-X01',
+            batchExpiryDate: '2026-02-02',
+            transferUnits: 15,
+            status: 'approved',
+          },
+        ],
+      }),
+    );
+    const fromTamperedProposal = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
+    expect(fromTamperedProposal.recoveredFromError).toBe(true);
+    expect(fromTamperedProposal.carriedProposals).toEqual([]);
+
     clearSimulationState('benchmark');
   });
 });
