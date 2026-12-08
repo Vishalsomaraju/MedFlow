@@ -1,4 +1,5 @@
 import type {
+  InTransitTransfer,
   Medicine,
   ScenarioDataset,
   StockoutResult,
@@ -72,11 +73,15 @@ export function buildDonorStates(
     const batches = [...record.batches]
       .map((batch) => ({
         batch,
-        daysUntilExpiry: daysBetweenIsoDates(scenario.referenceDate, batch.expiryDate),
+        daysUntilExpiry: batch.expiryDate === null ? null : daysBetweenIsoDates(scenario.referenceDate, batch.expiryDate),
         remainingUnits: batch.quantityUnits,
         atRiskRemainingUnits: atRiskByBatch.get(batch.id) ?? 0,
       }))
-      .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry || a.batch.id.localeCompare(b.batch.id));
+      .sort(
+        (a, b) =>
+          (a.daysUntilExpiry ?? Number.POSITIVE_INFINITY) - (b.daysUntilExpiry ?? Number.POSITIVE_INFINITY) ||
+          a.batch.id.localeCompare(b.batch.id),
+      );
 
     donorMap.set(key, {
       facilityId: record.facilityId,
@@ -89,8 +94,12 @@ export function buildDonorStates(
     });
   }
 
+  const inTransitIds = new Set((scenario.inTransitTransfers ?? []).map((t) => t.id));
   for (const existing of existingProposals) {
     if (existing.status !== 'proposed' && existing.status !== 'approved' && existing.status !== 'dispatched') {
+      continue;
+    }
+    if (existing.status === 'dispatched' && inTransitIds.has(existing.id)) {
       continue;
     }
     const donor = donorMap.get(`${existing.sourceFacilityId}:${existing.medicineId}`);
@@ -109,6 +118,7 @@ export function buildDonorStates(
 export function buildRouteState(
   routes: readonly TransportRoute[],
   existingProposals: readonly TransferProposal[],
+  inTransitTransfers: readonly InTransitTransfer[] = [],
 ): { readonly routeMap: Map<string, TransportRoute>; readonly routeCapacityRemaining: Map<string, number> } {
   const routeMap = new Map<string, TransportRoute>();
   const routeCapacityRemaining = new Map<string, number>();
@@ -117,7 +127,17 @@ export function buildRouteState(
     routeMap.set(key, route);
     routeCapacityRemaining.set(key, route.maxCapacityUnits);
   }
+  const seenIds = new Set<string>();
+  for (const xfer of inTransitTransfers) {
+    seenIds.add(xfer.id);
+    const key = `${xfer.sourceFacilityId}->${xfer.targetFacilityId}`;
+    const cur = routeCapacityRemaining.get(key);
+    if (cur !== undefined) {
+      routeCapacityRemaining.set(key, Math.max(0, cur - xfer.transferUnits));
+    }
+  }
   for (const existing of existingProposals) {
+    if (seenIds.has(existing.id)) continue;
     if (existing.status !== 'proposed' && existing.status !== 'approved' && existing.status !== 'dispatched') {
       continue;
     }
@@ -151,6 +171,12 @@ export function buildProposalRecord(
   const recipientDaysBefore = roundTo(recipientStockBefore / recipientDemand, 1);
   const recipientDaysAfter = roundTo(recipientStockAfter / recipientDemand, 1);
 
+  const batchExpiry = opt.batchState.batch.expiryDate;
+  const daysUntilExpiry = opt.batchState.daysUntilExpiry;
+  if (batchExpiry === null || daysUntilExpiry === null) {
+    throw new RangeError(`Cannot build transfer proposal for batch '${opt.batchState.batch.id}' without known expiry date.`);
+  }
+
   return {
     id: buildProposalId(
       scenario.id,
@@ -166,8 +192,8 @@ export function buildProposalRecord(
     targetFacilityId: opt.route.toFacilityId,
     medicineId: medicine.id,
     batchId: opt.batchState.batch.id,
-    batchExpiryDate: opt.batchState.batch.expiryDate,
-    batchDaysUntilExpiry: opt.batchState.daysUntilExpiry,
+    batchExpiryDate: batchExpiry,
+    batchDaysUntilExpiry: daysUntilExpiry,
     transferUnits,
     unit: medicine.unit,
     status: 'proposed',

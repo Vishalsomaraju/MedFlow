@@ -228,4 +228,25 @@ describe('expiryEngine (FEFO timeline simulation)', () => {
       ),
     ).toThrow(RangeError);
   });
+
+  it('flags unknown-expiry batches explicitly without fabricating a remaining shelf life', () => {
+    const res = assessFacilityMedicineExpiry(
+      makeRecord({
+        batches: [
+          { id: 'B-UNVERIFIED', medicineId: 'MED-EXP', quantityUnits: 15, expiryDate: null },
+          { id: 'B-KNOWN', medicineId: 'MED-EXP', quantityUnits: 10, expiryDate: '2026-01-25' },
+        ],
+      }),
+      SAMPLE_MED,
+      REF_DATE,
+      'USD',
+    );
+    expect(res.usableStockUnits).toBe(10);
+    const unknownBatch = res.batches.find((b) => b.batchId === 'B-UNVERIFIED')!;
+    expect(unknownBatch.expiryDate).toBeNull();
+    expect(unknownBatch.daysUntilExpiry).toBeNull();
+    expect(unknownBatch.recommendedAction).toBe('VerifyBatchExpiry');
+    expect(unknownBatch.riskLevel).toBe('Unknown');
+    expect(unknownBatch.reasonCodes).toContain('UNKNOWN_EXPIRY_DATE');
+  });
 });

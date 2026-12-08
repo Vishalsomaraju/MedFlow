@@ -217,4 +217,59 @@ describe('storageService & scenario-derived restoration (Priority One)', () => {
     ]);
     expect(blockedOverAlloc.ok).toBe(false);
   });
+
+  it('persists dispatched inTransitTransfers across save/reload without duplicating received or deducting donor twice', () => {
+    const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const p1 = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-B' && p.targetFacilityId === 'FAC-A' && p.medicineId === 'MED-X',
+    )!;
+    const p2 = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-A' && p.targetFacilityId === 'FAC-B' && p.medicineId === 'MED-Y',
+    )!;
+
+    const app1 = applyTransferAction(initial.scenario, initial.redistribution.proposals, p1.id, 'approve');
+    if (!app1.ok) return;
+    const disp1 = applyTransferAction(app1.evaluation.scenario, app1.proposals, p1.id, 'dispatch');
+    if (!disp1.ok) return;
+    const app2 = applyTransferAction(disp1.evaluation.scenario, disp1.proposals, p2.id, 'approve');
+    if (!app2.ok) return;
+
+    const saved = saveSimulationState('benchmark', app2.evaluation.scenario, app2.proposals);
+    expect(saved.ok).toBe(true);
+
+    const loaded = loadSimulationState('benchmark', BENCHMARK_SCENARIO);
+    expect(loaded.recoveredFromError).toBe(false);
+    expect(loaded.scenario.inTransitTransfers).toHaveLength(1);
+
+    const restored = restoreScenarioWithOverrides(loaded.scenario, loaded.proposalOverrides, DEFAULT_SUPPLY_POLICY);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+
+    // Dispatched P1 and approved P2 are both faithfully preserved, donor FAC-B usable stock stays 85 (not double-deducted)
+    expect(restored.evaluation.redistribution.proposals.find((p) => p.id === p1.id)?.status).toBe('dispatched');
+    expect(restored.evaluation.redistribution.proposals.find((p) => p.id === p2.id)?.status).toBe('approved');
+    expect(
+      restored.evaluation.stockouts.find((s) => s.facilityId === 'FAC-B' && s.medicineId === 'MED-X')?.usableStockUnits,
+    ).toBe(85);
+
+    // Rejects tampered negative/unknown inTransitTransfers payload on load
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: {
+          ...loaded.scenario,
+          inTransitTransfers: [
+            {
+              ...loaded.scenario.inTransitTransfers![0],
+              transferUnits: -5,
+            },
+          ],
+        },
+        proposalOverrides: [],
+      }),
+    );
+    expect(loadSimulationState('benchmark', BENCHMARK_SCENARIO).recoveredFromError).toBe(true);
+  });
 });

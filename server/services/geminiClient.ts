@@ -26,6 +26,7 @@ export function buildExplanationPrompt(
       proposals: facts.proposals,
       rejections: facts.rejections,
       procurementActions: facts.procurementActions,
+      bridgeActions: facts.bridgeActions,
     })}`,
   ].join('\n');
 }

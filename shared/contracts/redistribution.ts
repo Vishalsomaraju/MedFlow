@@ -13,6 +13,7 @@ export type RejectionReasonCode =
   | 'ARRIVAL_AFTER_STOCKOUT'
   | 'NO_ELIGIBLE_BATCHES'
   | 'BATCH_EXPIRED'
+  | 'BATCH_EXPIRY_UNKNOWN'
   | 'BATCH_QUANTITY_TOO_LOW'
   | 'BATCH_EXPIRES_BEFORE_ARRIVAL'
   | 'BATCH_ALREADY_RESERVED'
@@ -81,6 +82,7 @@ export interface TransferProposal {
   readonly feasibilityScore: number;
   readonly scoreBreakdown: FeasibilityScoreBreakdown;
   readonly eligibilityReasonCodes: readonly string[];
+  readonly invalidationReason?: string;
 }
 
 export interface RecipientRedistributionDiagnostic {

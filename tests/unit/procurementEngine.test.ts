@@ -209,4 +209,52 @@ describe('procurementEngine & time-phased projection (Priority Two)', () => {
     expect(unknownDemand.state).toBe('unknown_demand');
     expect(unknownDemand.recommendedOrderUnits).toBe(0);
   });
+
+  it('classifies actionable bridge responses separately from regular replenishment without fabricating emergency pricing', () => {
+    // 1. Committed receipt arrives Day 5 after Day 4 stockout -> regular order = 0, but bridge action requires expediting R-DAY5
+    const day5Scenario = makeFacAMedXScenario([
+      { id: 'R-DAY5', medicineId: 'MED-X', quantityUnits: 30, expectedArrivalDate: '2026-01-20', status: 'committed' },
+    ]);
+    const day5Plan = buildProcurementPlan(day5Scenario, predictAllStockouts(day5Scenario), []);
+    expect(day5Plan.actionRequired.some((r) => r.facilityId === 'FAC-A' && r.medicineId === 'MED-X')).toBe(false);
+    const expediteBridge = day5Plan.bridgeActions.find(
+      (b) => b.facilityId === 'FAC-A' && b.medicineId === 'MED-X',
+    )!;
+    expect(expediteBridge).toBeDefined();
+    expect(expediteBridge.category).toBe('expedite_existing_receipt');
+    expect(expediteBridge.bridgeUnits).toBe(2);
+    expect(expediteBridge.requiredByDate).toBe('2026-01-19');
+    expect(expediteBridge.existingReceiptId).toBe('R-DAY5');
+    expect(expediteBridge.existingReceiptArrivalDate).toBe('2026-01-20');
+    expect(expediteBridge.leadTimeFeasibleWithoutExpedite).toBe(false);
+    expect(expediteBridge.verificationStatus).toBe('requires_human_confirmation');
+    expect(expediteBridge.estimatedEmergencyCost).toBeNull();
+
+    // 2. When safe pending redistribution exists arriving before stockout -> emergency_redistribution (verified)
+    const stockouts = predictAllStockouts(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const redPlan = generateRedistributionPlan(
+      BENCHMARK_SCENARIO,
+      stockouts,
+      analyzeAllExpiryRisks(BENCHMARK_SCENARIO).summaries,
+      DEFAULT_SUPPLY_POLICY,
+    );
+    const benchPlan = buildProcurementPlan(BENCHMARK_SCENARIO, stockouts, redPlan.proposals, DEFAULT_SUPPLY_POLICY);
+    const transferBridge = benchPlan.bridgeActions.find(
+      (b) => b.facilityId === 'FAC-A' && b.medicineId === 'MED-X',
+    )!;
+    expect(transferBridge.category).toBe('emergency_redistribution');
+    expect(transferBridge.matchingProposalId).toContain('FAC-B-FAC-A-MED-X');
+    expect(transferBridge.verificationStatus).toBe('verified');
+    expect(transferBridge.estimatedEmergencyCost).toBeNull();
+
+    // 3. When no pending redistribution and no committed receipt -> emergency_bridge_procurement
+    const noReceiptNoTransferPlan = buildProcurementPlan(BENCHMARK_SCENARIO, stockouts, [], DEFAULT_SUPPLY_POLICY);
+    const emergencyProcBridge = noReceiptNoTransferPlan.bridgeActions.find(
+      (b) => b.facilityId === 'FAC-A' && b.medicineId === 'MED-X',
+    )!;
+    expect(emergencyProcBridge.category).toBe('emergency_bridge_procurement');
+    expect(emergencyProcBridge.bridgeUnits).toBe(3);
+    expect(emergencyProcBridge.verificationStatus).toBe('requires_human_confirmation');
+    expect(emergencyProcBridge.estimatedEmergencyCost).toBeNull();
+  });
 });

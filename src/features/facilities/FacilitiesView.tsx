@@ -135,6 +135,7 @@ export function FacilitiesView({
                   unit={med?.unit ?? 'units'}
                   usableStockUnits={so.usableStockUnits}
                   expiredStockUnits={so.expiredStockUnits}
+                  unknownExpiryStockUnits={so.unknownExpiryStockUnits}
                   forecastDailyDemand={so.forecastDailyDemand}
                   confidence={formatConfidence(so.forecastConfidence)}
                   daysOfCover={so.effectiveDaysOfCover}
@@ -164,6 +165,7 @@ interface FragmentRowProps {
   readonly unit: string;
   readonly usableStockUnits: number;
   readonly expiredStockUnits: number;
+  readonly unknownExpiryStockUnits: number;
   readonly forecastDailyDemand: number | null;
   readonly confidence: string;
   readonly daysOfCover: number | null;
@@ -186,6 +188,7 @@ function FragmentRow(props: FragmentRowProps) {
     unit,
     usableStockUnits,
     expiredStockUnits,
+    unknownExpiryStockUnits,
     forecastDailyDemand,
     confidence,
     daysOfCover,
@@ -209,6 +212,9 @@ function FragmentRow(props: FragmentRowProps) {
           {usableStockUnits} {unit}
           {expiredStockUnits > 0 ? (
             <span className="ml-1 text-rose-300">({expiredStockUnits} expired excl.)</span>
+          ) : null}
+          {unknownExpiryStockUnits > 0 ? (
+            <span className="ml-1 text-amber-300">({unknownExpiryStockUnits} unverified expiry excl.)</span>
           ) : null}
         </td>
         <td className="px-3 py-2.5 font-mono text-slate-300">{formatDemand(forecastDailyDemand, unit)}</td>
@@ -264,9 +270,13 @@ function FragmentRow(props: FragmentRowProps) {
                     <tr key={b.batchId} className="border-b border-slate-800/50">
                       <td className="py-1.5 pr-3 font-mono text-slate-100">{b.batchId}</td>
                       <td className="py-1.5 pr-3 font-mono text-slate-200">{b.batchQuantityUnits}</td>
-                      <td className="py-1.5 pr-3 font-mono text-slate-300">{b.expiryDate}</td>
+                      <td className="py-1.5 pr-3 font-mono text-slate-300">{b.expiryDate ?? 'Unknown'}</td>
                       <td className="py-1.5 pr-3 font-mono text-slate-200">
-                        {b.isExpired ? `${b.daysUntilExpiry} d (Expired)` : `${b.daysUntilExpiry} d`}
+                        {b.daysUntilExpiry === null
+                          ? 'Unknown expiry'
+                          : b.isExpired
+                            ? `${b.daysUntilExpiry} d (Expired)`
+                            : `${b.daysUntilExpiry} d`}
                       </td>
                       <td className="py-1.5 pr-3 font-mono text-slate-300">
                         {b.consumedUnits === null ? 'Unknown' : b.consumedUnits}

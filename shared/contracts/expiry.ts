@@ -2,6 +2,7 @@ import type { RiskLevel, SupportedCurrency } from './domain';
 
 export type ExpiryAction =
   | 'QuarantineExpired'
+  | 'VerifyBatchExpiry'
   | 'UrgentIntervention'
   | 'RedistributeBeforeExpiry'
   | 'PrioritizeFefo'
@@ -10,6 +11,7 @@ export type ExpiryAction =
 
 export type BatchExpiryReasonCode =
   | 'BATCH_ALREADY_EXPIRED'
+  | 'UNKNOWN_EXPIRY_DATE'
   | 'EMPTY_CONSUMPTION_HISTORY'
   | 'ZERO_FORECAST_DEMAND'
   | 'CONSUMED_BEFORE_EXPIRY'
@@ -33,8 +35,8 @@ export interface BatchExpiryAssessment {
   readonly medicineId: string;
   readonly batchId: string;
   readonly batchQuantityUnits: number;
-  readonly expiryDate: string;
-  readonly daysUntilExpiry: number;
+  readonly expiryDate: string | null;
+  readonly daysUntilExpiry: number | null;
   readonly isExpired: boolean;
   readonly fefoOrderIndex: number;
   readonly forecastDailyDemand: number | null;

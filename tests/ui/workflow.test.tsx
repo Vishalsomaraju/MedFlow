@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
+import { BENCHMARK_SCENARIO } from '@/lib/constants/benchmarkScenario';
 import { isSupplyExplanation } from '@/services/apiService';
 
 describe('End-to-end standalone UI workflow', () => {
@@ -161,5 +162,54 @@ describe('End-to-end standalone UI workflow', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('surfaces urgent bridge shortage action in Overview and Decisions even when regular recommended order quantity is zero', () => {
+    const day5BridgeScenario = {
+      ...BENCHMARK_SCENARIO,
+      inventory: BENCHMARK_SCENARIO.inventory.map((rec) => {
+        if (rec.facilityId === 'FAC-A' && rec.medicineId === 'MED-X') {
+          return {
+            ...rec,
+            incomingReceipts: [
+              {
+                id: 'R-DAY5-UI',
+                medicineId: 'MED-X',
+                quantityUnits: 30,
+                expectedArrivalDate: '2026-01-20',
+                status: 'committed' as const,
+              },
+            ],
+          };
+        }
+        if (rec.facilityId === 'FAC-B' && rec.medicineId === 'MED-X') {
+          return {
+            ...rec,
+            batches: [{ id: 'BCH-B-X02', medicineId: 'MED-X', quantityUnits: 20, expiryDate: '2026-04-20' }],
+          };
+        }
+        return rec;
+      }),
+    };
+    window.localStorage.setItem(
+      'medflow:simulation:v2:benchmark',
+      JSON.stringify({
+        schemaVersion: 2,
+        scenarioId: 'benchmark',
+        scenario: day5BridgeScenario,
+        proposalOverrides: [],
+      }),
+    );
+
+    render(<App />);
+    // Overview shows the bridge action in Safest Next Actions
+    expect(screen.getByText(/Expedite Existing Receipt: 2 vials of MED-X at FAC-A/i)).toBeInTheDocument();
+
+    // Navigate to Decisions -> Urgent Bridge Shortage Actions section renders with deadline and confirmation status
+    fireEvent.click(screen.getByRole('button', { name: /^Decisions/i }));
+    const bridgeRegion = screen.getByText(/Urgent Bridge Shortage Actions/i).closest('div')!.parentElement!;
+    expect(within(bridgeRegion).getAllByText(/R-DAY5-UI/).length).toBeGreaterThan(0);
+    expect(within(bridgeRegion).getAllByText(/Requires human confirmation/i).length).toBeGreaterThan(0);
+    expect(within(bridgeRegion).getAllByText(/Emergency \/ expedite cost: Unverified/i).length).toBeGreaterThan(0);
   });
 });

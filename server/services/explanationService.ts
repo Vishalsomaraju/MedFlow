@@ -60,6 +60,7 @@ export function createExplanationService(deps: ExplanationServiceDeps) {
         proposals: facts.proposals,
         rejections: facts.rejections,
         procurement: facts.procurementActions,
+        bridgeActions: facts.bridgeActions,
       },
       question: req.question ?? '',
     });

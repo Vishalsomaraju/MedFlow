@@ -1,7 +1,7 @@
 # Phase Status — MedFlow
 
-**Current Phase:** Phase 9 — Correctness, Security & Quality Refinement  
-**Phase Status:** Complete — All Phase 0–9 gates passed; stopped after Phase 9 refinement  
+**Current Phase:** Phase 9.1 — Final Correctness Patch  
+**Phase Status:** Complete — All Phase 0–9.1 gates passed; stopped after Phase 9.1  
 **Constitutional Document Re-read:** [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) (lines 1–705)
 
 ---
@@ -20,6 +20,7 @@
 | **Phase 7** | Thin Express 5 `/api/explanations`, server-side recomputation & optional grounded Gemini fallback | Complete |
 | **Phase 8** | Final domain, security, accessibility, performance, coverage, deployment & README audit | Complete |
 | **Phase 9** | Persisted override restoration, time-phased procurement, relational AI grounding, module split, simulation controls, API/storage hardening & doc consistency | Complete |
+| **Phase 9.1** | Active transfer preservation (`inTransitTransfers` + `stale` revalidation), actionable bridge shortages, metric-level AI grounding, `MEDFLOW_RULES.md` tracking, conservative unknown batch expiry (`null`) | Complete |
 
 ---
 
@@ -42,18 +43,33 @@
 
 ---
 
-## 3. Measured Phase 9 Verification Results
+## 3. Phase 9.1 Final Correctness Patch Completed
 
-* **`npm run lint`:** Passed (`0` warnings, `0` errors across `72` files).
-* **`npm run typecheck`:** Passed (`tsconfig.app.json`, `tsconfig.server.json`, `tsconfig.test.json`).
-* **`npm run test:coverage` (`npm run test:run`):** Passed (`13` test files, `61` tests passed; `92.94%` Stmts / `76.72%` Branch / `89.67%` Funcs / `92.94%` Lines across measured `src/` and `server/` files).
-* **`npm run build`:** Passed (`66` modules transformed; `dist/index.html` `0.78 kB`, CSS `22.96 kB`, JS `361.27 kB` / `102.52 kB` gzip).
-* **`npm audit --omit=dev`:** `0` production dependency vulnerabilities.
-* **Client Bundle Secret/Server-Package Scan:** `0` matches for `GEMINI_API_KEY`, `generativelanguage.googleapis.com`, `helmet`, `express`, `dotenv`, or `tsx` in `dist/assets/*.js`.
+* **Finding #1 (Critical) — Active Transfers Preserved Across Simulation Mutations:**
+  * [`domain.ts`](../shared/contracts/domain.ts), [`redistribution.ts`](../shared/contracts/redistribution.ts), [`scenarioValidator.ts`](../src/lib/validation/scenarioValidator.ts), [`transferCommitValidation.ts`](../src/lib/compute/transferCommitValidation.ts), [`procurementPosition.ts`](../src/lib/compute/procurementPosition.ts), [`redistributionState.ts`](../src/lib/compute/redistributionState.ts), [`redistributionEngine.ts`](../src/lib/compute/redistributionEngine.ts), [`transferLifecycle.ts`](../src/lib/compute/transferLifecycle.ts), [`inventorySimulation.ts`](../src/lib/compute/inventorySimulation.ts), [`useScenarioSimulation.ts`](../src/hooks/useScenarioSimulation.ts), [`TransferDetailPanel.tsx`](../src/features/decisions/TransferDetailPanel.tsx): On `dispatch`, donor physical batch units move out of donor inventory into validated `scenario.inTransitTransfers`; conservation checks count physical batches plus `inTransitTransfers`; `dispatched` transfers survive date advances, concurrent receipts, shipments, FEFO consumption, demand updates, and `localStorage` reloads without double-deducting donor stock or duplicating received stock; undispatched `approved` proposals revalidate against mutated scenario constraints and transition cleanly to `stale` with `invalidationReason` if invalidated.
+* **Finding #2 (High) — Actionable Bridge Shortages:**
+  * [`procurement.ts`](../shared/contracts/procurement.ts), [`procurementPosition.ts`](../src/lib/compute/procurementPosition.ts), [`procurementEngine.ts`](../src/lib/compute/procurementEngine.ts), [`formatters.ts`](../src/lib/format/formatters.ts), [`DecisionsView.tsx`](../src/features/decisions/DecisionsView.tsx), [`OverviewView.tsx`](../src/features/overview/OverviewView.tsx), [`App.tsx`](../src/app/App.tsx): Added explicit `bridgeActions` distinguishing `emergency_redistribution`, `expedite_existing_receipt`, and `emergency_bridge_procurement` (with runway, required deadline date, existing receipt ID/arrival timing, `verified` vs `requires_human_confirmation` status, and `estimatedEmergencyCost: null` so unverified spot/expedite fees are never fabricated), displayed prominently even when `recommendedOrderUnits === 0`.
+* **Finding #3 (High) — Metric-Level AI Fact Grounding:**
+  * [`explanationValidator.ts`](../server/validators/explanationValidator.ts), [`trustedFacts.ts`](../src/lib/compute/trustedFacts.ts), [`explanationEngine.ts`](../src/lib/compute/explanationEngine.ts): Added `extractMetricRoleBindings` / `getAllowedValuesForRole` enforcing explicit metric-role bindings (`transfer_units`, `donor_stock_after`, `donor_reserve`, `usable_stock`, `recommended_order`, `bridge_units`, `inventory_position`, `reorder_point`, `target_stock`, `days_of_cover`, `lead_time_days`, `estimated_cost`, `order_by_days`, `wastage_prevented`, `cover_before`, `cover_after`) alongside entity/date/status checks.
+* **Finding #4 (High) — Restore `MEDFLOW_RULES.md` to Repository:**
+  * Removed `MEDFLOW_RULES.md` from [`.gitignore`](../.gitignore) and tracked full [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) cleanly in Git with verified relative doc links.
+* **Finding #5 (Medium) — Remove Invented 90-Day Batch Expiry Fallback:**
+  * [`inventorySimulation.ts`](../src/lib/compute/inventorySimulation.ts), [`stockoutEngine.ts`](../src/lib/compute/stockoutEngine.ts), [`expiryEngine.ts`](../src/lib/compute/expiryEngine.ts), [`expiryAssessmentBuilders.ts`](../src/lib/compute/expiryAssessmentBuilders.ts), [`redistributionConstraints.ts`](../src/lib/compute/redistributionConstraints.ts), [`FacilitiesView.tsx`](../src/features/facilities/FacilitiesView.tsx): Replaced `receipt.expiryDate ?? addDaysToIsoDate(nextDate, 90)` with explicit `expiryDate: null`; excluded unknown-expiry batches conservatively from usable/transferable stock with explicit `UNKNOWN_EXPIRY_STOCK_EXCLUDED`, `UNKNOWN_EXPIRY_DATE` (`VerifyBatchExpiry`), and `BATCH_EXPIRY_UNKNOWN` diagnostics.
 
 ---
 
-## 4. Known Limitations
+## 4. Measured Phase 9.1 Verification Results
+
+* **`npm run lint`:** Passed (`0` warnings, `0` errors across `72` files).
+* **`npm run typecheck`:** Passed (`tsconfig.app.json`, `tsconfig.server.json`, `tsconfig.test.json`).
+* **`npm run test:coverage` (`npm run test:run`):** Passed (`13` test files, `70` tests passed; `92.55%` Stmts / `76.94%` Branch / `89.05%` Funcs / `92.55%` Lines across measured `src/` and `server/` files).
+* **`npm run build`:** Passed (`66` modules transformed; `dist/index.html` `0.78 kB`, CSS `24.22 kB` / `5.15 kB` gzip, JS `384.08 kB` / `107.50 kB` gzip).
+* **`npm audit --omit=dev`:** `0` production dependency vulnerabilities.
+* **Client Bundle Secret/Server-Package Scan:** Verified via `Select-String` against `dist/assets/*.js`.
+
+---
+
+## 5. Known Limitations
 
 * Local browser `localStorage` persistence only (single-user simulation; no server DB, authentication, or multi-user sync).
 * In-memory IP rate limiter resets across server restarts.

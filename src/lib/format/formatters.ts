@@ -5,6 +5,7 @@ import type {
   TransferStatus,
 } from '@shared/contracts/domain';
 import type { ExpiryAction } from '@shared/contracts/expiry';
+import type { BridgeActionCategory } from '@shared/contracts/procurement';
 import type { RejectionReasonCode, TransferCapReason } from '@shared/contracts/redistribution';
 
 const CURRENCY_FORMATTERS = new Map<string, Intl.NumberFormat>();
@@ -73,6 +74,8 @@ export function formatExpiryAction(action: ExpiryAction): string {
   switch (action) {
     case 'QuarantineExpired':
       return 'Quarantine Expired';
+    case 'VerifyBatchExpiry':
+      return 'Verify Batch Expiry';
     case 'UrgentIntervention':
       return 'Urgent Intervention';
     case 'RedistributeBeforeExpiry':
@@ -83,6 +86,17 @@ export function formatExpiryAction(action: ExpiryAction): string {
       return 'Normal Rotation';
     case 'ReviewDemandHistory':
       return 'Review Demand History';
+  }
+}
+
+export function formatBridgeCategory(category: BridgeActionCategory): string {
+  switch (category) {
+    case 'emergency_redistribution':
+      return 'Emergency Redistribution';
+    case 'expedite_existing_receipt':
+      return 'Expedite Existing Receipt';
+    case 'emergency_bridge_procurement':
+      return 'Emergency Bridge Procurement';
   }
 }
 
@@ -125,6 +139,8 @@ export function formatRejectionReason(code: RejectionReasonCode): string {
       return 'No eligible batches available';
     case 'BATCH_EXPIRED':
       return 'Batch already expired';
+    case 'BATCH_EXPIRY_UNKNOWN':
+      return 'Batch expiry date unknown';
     case 'BATCH_QUANTITY_TOO_LOW':
       return 'Batch quantity below minimum';
     case 'BATCH_EXPIRES_BEFORE_ARRIVAL':

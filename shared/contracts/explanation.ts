@@ -28,7 +28,7 @@ export interface TrustedBatchFact {
   readonly facilityId: string;
   readonly medicineId: string;
   readonly quantityUnits: number;
-  readonly expiryDate: string;
+  readonly expiryDate: string | null;
   readonly atRiskWastageUnits: number;
 }
 
@@ -88,6 +88,24 @@ export interface TrustedRejectionFact {
   readonly numbers: readonly number[];
 }
 
+export interface TrustedBridgeActionFact {
+  readonly id: string;
+  readonly facilityId: string;
+  readonly medicineId: string;
+  readonly category: string;
+  readonly preStockoutRunwayDays: number;
+  readonly stockoutDate: string;
+  readonly requiredByDate: string;
+  readonly bridgeUnits: number;
+  readonly standardLeadTimeDays: number;
+  readonly existingReceiptId: string | null;
+  readonly existingReceiptArrivalDate: string | null;
+  readonly existingReceiptUnits: number | null;
+  readonly matchingProposalId: string | null;
+  readonly numbers: readonly number[];
+  readonly dates: readonly string[];
+}
+
 export interface TrustedExplanationFacts {
   readonly scenarioId: string;
   readonly scenarioName: string;
@@ -125,5 +143,6 @@ export interface TrustedExplanationFacts {
     readonly orderByDays: number | null;
     readonly estimatedOrderCost: number;
   }[];
+  readonly bridgeActions: readonly TrustedBridgeActionFact[];
   readonly networkNumbers: readonly number[];
 }

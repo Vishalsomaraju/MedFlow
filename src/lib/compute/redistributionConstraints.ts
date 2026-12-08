@@ -14,7 +14,7 @@ import { hasExactMedicineIdentity, roundTo } from './assertions';
 
 export interface MutableBatchState {
   readonly batch: Batch;
-  readonly daysUntilExpiry: number;
+  readonly daysUntilExpiry: number | null;
   remainingUnits: number;
   atRiskRemainingUnits: number;
 }
@@ -202,6 +202,10 @@ export function evaluateDonorCandidate(input: DonorEvalInput): {
 
   for (const batchState of donor.batches) {
     const { daysUntilExpiry } = batchState;
+    if (daysUntilExpiry === null) {
+      rejections.push(makeRejection(srcId, dstId, medId, 'BATCH_EXPIRY_UNKNOWN', { expiryUnknown: true }, batchState.batch.id));
+      continue;
+    }
     if (daysUntilExpiry <= 0) {
       rejections.push(makeRejection(srcId, dstId, medId, 'BATCH_EXPIRED', { daysUntilExpiry }, batchState.batch.id));
       continue;

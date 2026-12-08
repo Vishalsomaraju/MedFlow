@@ -1,6 +1,6 @@
 # Security Architecture — MedFlow
 
-**Status:** Phase 9 Security & Fact-Grounding Audit Complete  
+**Status:** Phase 9.1 Security & Metric-Grounding Audit Complete  
 **Constitutional Reference:** [`MEDFLOW_RULES.md`](../MEDFLOW_RULES.md) §9
 
 ---
@@ -27,7 +27,7 @@
 ## 4. Relational Gemini AI Guardrails
 * Server-side `GEMINI_API_KEY` only, optional, bounded `AbortSignal.timeout`.
 * [`extractTrustedFacts`](../src/lib/compute/trustedFacts.ts) builds relational per-line and per-proposal context (`facilityId`, `medicineId`, `batchId`, quantities, dates, status, rejection reason codes).
-* [`parseAndVerifyGeminiOutput`](../server/validators/explanationValidator.ts) rejects unknown/missing fields, excessive output (`> 6` bullets), HTML tags/comments, clinical substitution/diagnosis terms, arbitrary ungrounded uppercase-hyphenated IDs, comma-grouped/signed hallucinated numbers (`1,000`), unsupported dates, contradictory proposal statuses, and cross-entity fact swaps (e.g. a valid number attributed to the wrong facility, medicine, or batch).
+* [`parseAndVerifyGeminiOutput`](../server/validators/explanationValidator.ts) rejects unknown/missing fields, excessive output (`> 6` bullets), HTML tags/comments, clinical substitution/diagnosis terms, arbitrary ungrounded uppercase-hyphenated IDs, comma-grouped/signed hallucinated numbers (`1,000`), unsupported dates, contradictory proposal statuses, cross-entity fact swaps, and metric-role swaps (e.g., transfer quantity swapped with donor stock, stock held swapped with order quantity, days of cover swapped with lead time, ROP swapped with target, or order quantity swapped with estimated cost).
 * Any missing key, timeout, outage, malformed output, or grounding mismatch discards AI output and serves the deterministic explanation; bounded SHA-256 cache (`ExplanationCache`, max `64` entries, `10` min TTL) stores validated explanations only.
 
 ## 5. Known Remaining Limitations

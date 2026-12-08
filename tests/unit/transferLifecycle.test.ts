@@ -263,4 +263,67 @@ describe('transferLifecycle', () => {
       expect(illegalOnTerminal.proposals.find((p) => p.id === p1.id)?.status).toBe('rejected');
     }
   });
+
+  it('moves dispatched stock out of donor batch into inTransitTransfers, blocks double-allocation, and preserves in-transit transfers across another receipt', () => {
+    const initial = recomputeNetworkState(BENCHMARK_SCENARIO, DEFAULT_SUPPLY_POLICY);
+    const pMedX = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-B' && p.targetFacilityId === 'FAC-A' && p.medicineId === 'MED-X',
+    )!;
+    const pMedY = initial.redistribution.proposals.find(
+      (p) => p.sourceFacilityId === 'FAC-A' && p.targetFacilityId === 'FAC-B' && p.medicineId === 'MED-Y',
+    )!;
+
+    const appX = applyTransferAction(initial.scenario, initial.redistribution.proposals, pMedX.id, 'approve');
+    expect(appX.ok).toBe(true);
+    if (!appX.ok) return;
+    const appY = applyTransferAction(appX.evaluation.scenario, appX.proposals, pMedY.id, 'approve');
+    expect(appY.ok).toBe(true);
+    if (!appY.ok) return;
+
+    const dispX = applyTransferAction(appY.evaluation.scenario, appY.proposals, pMedX.id, 'dispatch');
+    expect(dispX.ok).toBe(true);
+    if (!dispX.ok) return;
+
+    // Donor BCH-B-X01 decremented from 60 -> 45 on dispatch; destination FAC-A still at 5; total network conserved via inTransitTransfers
+    expect(verifyNetworkQuantityConservation(BENCHMARK_SCENARIO, dispX.evaluation.scenario)).toBe(true);
+    expect(dispX.evaluation.scenario.inTransitTransfers).toHaveLength(1);
+    expect(dispX.evaluation.scenario.inTransitTransfers?.[0]?.id).toBe(pMedX.id);
+    const facBMedXAfterDispatch = dispX.evaluation.scenario.inventory.find(
+      (r) => r.facilityId === 'FAC-B' && r.medicineId === 'MED-X',
+    )!;
+    expect(facBMedXAfterDispatch.batches.find((b) => b.id === 'BCH-B-X01')?.quantityUnits).toBe(45);
+    expect(
+      dispX.evaluation.stockouts.find((s) => s.facilityId === 'FAC-B' && s.medicineId === 'MED-X')?.usableStockUnits,
+    ).toBe(85);
+    expect(
+      dispX.evaluation.stockouts.find((s) => s.facilityId === 'FAC-A' && s.medicineId === 'MED-X')?.usableStockUnits,
+    ).toBe(5);
+    // FAC-B inventory position must not double-subtract dispatched stock (85 usable on-hand, 0 pending/approved outbound)
+    const facBProc = dispX.evaluation.procurement.recommendations.find(
+      (r) => r.facilityId === 'FAC-B' && r.medicineId === 'MED-X',
+    )!;
+    expect(facBProc.inventoryPosition.usableOnHandUnits).toBe(85);
+    expect(facBProc.inventoryPosition.allocatedOutboundUnits).toBe(0);
+
+    // Receiving a DIFFERENT transfer (MED-Y) must keep MED-X in dispatched transit
+    const recY = applyTransferAction(dispX.evaluation.scenario, dispX.proposals, pMedY.id, 'receive');
+    expect(recY.ok).toBe(true);
+    if (!recY.ok) return;
+    expect(recY.evaluation.scenario.inTransitTransfers).toHaveLength(1);
+    const survivingX = recY.proposals.find((p) => p.id === pMedX.id);
+    expect(survivingX?.status).toBe('dispatched');
+    expect(
+      recY.evaluation.stockouts.find((s) => s.facilityId === 'FAC-A' && s.medicineId === 'MED-X')?.usableStockUnits,
+    ).toBe(5);
+
+    // Receiving MED-X completes transit once, removes inTransitTransfers, and conserves stock
+    const finalRecX = applyTransferAction(recY.evaluation.scenario, recY.proposals, pMedX.id, 'receive');
+    expect(finalRecX.ok).toBe(true);
+    if (!finalRecX.ok) return;
+    expect(finalRecX.evaluation.scenario.inTransitTransfers ?? []).toHaveLength(0);
+    expect(verifyNetworkQuantityConservation(BENCHMARK_SCENARIO, finalRecX.evaluation.scenario)).toBe(true);
+    expect(
+      finalRecX.evaluation.stockouts.find((s) => s.facilityId === 'FAC-A' && s.medicineId === 'MED-X')?.usableStockUnits,
+    ).toBe(20);
+  });
 });

@@ -20,6 +20,7 @@ const SCENARIO_KEYS = new Set([
   'medicines',
   'routes',
   'inventory',
+  'inTransitTransfers',
 ]);
 const OVERRIDE_KEYS = new Set(['id', 'status', 'scenarioVersion']);
 const OUTPUT_KEYS = new Set([
@@ -168,6 +169,225 @@ function stripKnownIdsAndDates(statement: string, sortedKnownIds: readonly strin
   return stripped;
 }
 
+type MetricRole =
+  | 'transfer_units'
+  | 'donor_stock_after'
+  | 'donor_reserve'
+  | 'usable_stock'
+  | 'recommended_order'
+  | 'bridge_units'
+  | 'inventory_position'
+  | 'reorder_point'
+  | 'target_stock'
+  | 'days_of_cover'
+  | 'lead_time_days'
+  | 'estimated_cost'
+  | 'order_by_days'
+  | 'wastage_prevented'
+  | 'cover_before'
+  | 'cover_after';
+
+interface MetricRoleBinding {
+  readonly role: MetricRole;
+  readonly value: number;
+}
+
+const NUM_TOKEN = '(-?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|-?\\d+(?:\\.\\d+)?)';
+
+function parseNumericToken(raw: string): number | null {
+  const val = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(val) ? val : null;
+}
+
+function extractMetricRoleBindings(stripped: string): readonly MetricRoleBinding[] {
+  const out: MetricRoleBinding[] = [];
+  const addSingle = (role: MetricRole, regex: RegExp): void => {
+    for (const match of stripped.matchAll(regex)) {
+      const val = parseNumericToken(match[1] ?? '');
+      if (val !== null) out.push({ role, value: val });
+    }
+  };
+
+  addSingle(
+    'transfer_units',
+    new RegExp(
+      `\\b(?:transfers?|transferring|transferred|ships?|shipping|shipped|allocates?|allocated|capped\\s+at|proposed\\s+for|approved\\s+for|dispatched\\s+for|received\\s+for|receives?|sends?|sending)\\s+(?:up\\s+to\\s+)?${NUM_TOKEN}\\b`,
+      'gi',
+    ),
+  );
+  addSingle(
+    'donor_stock_after',
+    new RegExp(`\\b(?:keeping|leaving|retaining|remaining|donor\\s+stock\\s+after)\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'donor_reserve',
+    new RegExp(`(?:\\babove|>=|≥)\\s*${NUM_TOKEN}(?=\\s+(?:protected\\s+)?reserve\\b)`, 'gi'),
+  );
+  addSingle(
+    'donor_reserve',
+    new RegExp(`\\b(?:protected\\s+)?reserve(?:\\s+(?:of|at|is))?\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  // Capture parenthesized reserve comparison e.g. "(85 >= 26)" -> after >= reserve
+  for (const m of stripped.matchAll(new RegExp(`\\(\\s*${NUM_TOKEN}\\s*(?:>=|≥)\\s*${NUM_TOKEN}\\s*\\)`, 'g'))) {
+    const afterVal = parseNumericToken(m[1] ?? '');
+    const reserveVal = parseNumericToken(m[2] ?? '');
+    if (afterVal !== null) out.push({ role: 'donor_stock_after', value: afterVal });
+    if (reserveVal !== null) out.push({ role: 'donor_reserve', value: reserveVal });
+  }
+
+  addSingle(
+    'usable_stock',
+    new RegExp(`\\b(?:holds?|usable\\s+(?:stock|inventory)|on[-\\s]hand(?:\\s+stock)?)\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'recommended_order',
+    new RegExp(`\\b(?:must\\s+order|should\\s+order|orders?|ordering|ordered|procures?|procuring)\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'recommended_order',
+    new RegExp(`\\brequires?\\s+(?:an?\\s+order\\s+of\\s+)?${NUM_TOKEN}\\s+(?:vials|pens|ampoules|tablets|units)\\b`, 'gi'),
+  );
+  addSingle(
+    'bridge_units',
+    new RegExp(`\\bbridge(?:\\s+shortage)?(?:\\s+of)?\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'inventory_position',
+    new RegExp(`\\binventory\\s+position(?:\\s+(?:of|at|is))?\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'reorder_point',
+    new RegExp(`\\b(?:below|<=|above|>|at)\\s+${NUM_TOKEN}\\s*(?:ROP|reorder\\s+point)\\b`, 'gi'),
+  );
+  addSingle(
+    'reorder_point',
+    new RegExp(`\\b(?:ROP|reorder\\s+point)(?:\\s+(?:of|at|is))?\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'target_stock',
+    new RegExp(`\\b(?:reach\\s+target|target(?:\\s+stock)?(?:\\s+(?:of|at|is))?)\\s+${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'days_of_cover',
+    new RegExp(`\\b(?:with|has|have|cover(?:age)?\\s+(?:of|is)|runway(?:\\s+of)?)\\s+${NUM_TOKEN}\\s*(?:d|days?)\\b`, 'gi'),
+  );
+  addSingle(
+    'days_of_cover',
+    new RegExp(`${NUM_TOKEN}\\s*(?:d|days?)\\s+(?:of\\s+)?(?:cover|runway)\\b`, 'gi'),
+  );
+  addSingle(
+    'lead_time_days',
+    new RegExp(`\\b(?:below|vs\\.?|versus|under|compared\\s+to)\\s+${NUM_TOKEN}\\s*(?:d|days?)\\s+(?:supplier\\s+)?lead[-\\s]time\\b`, 'gi'),
+  );
+  addSingle(
+    'lead_time_days',
+    new RegExp(`${NUM_TOKEN}\\s*(?:d|days?)\\s+(?:supplier\\s+)?lead[-\\s]time\\b`, 'gi'),
+  );
+  addSingle(
+    'lead_time_days',
+    new RegExp(`\\blead[-\\s]time(?:\\s+(?:of|is))?\\s+${NUM_TOKEN}\\s*(?:d|days?)\\b`, 'gi'),
+  );
+  addSingle(
+    'estimated_cost',
+    new RegExp(`(?:\\b(?:est(?:imated)?\\.?\\s*(?:cost)?\\s*(?:of)?\\s*(?:USD|EUR|GBP)?|\\bUSD|\\bEUR|\\bGBP)\\s*\\$?\\s*|\\$\\s*)${NUM_TOKEN}\\b`, 'gi'),
+  );
+  addSingle(
+    'order_by_days',
+    new RegExp(`\\b(?:order\\s+within|deadline\\s+in)\\s+${NUM_TOKEN}\\s*(?:d|days?)\\b`, 'gi'),
+  );
+  addSingle(
+    'wastage_prevented',
+    new RegExp(`\\bsaves?\\s+${NUM_TOKEN}\\s+(?:expiring|vials|pens|ampoules|tablets|units)\\b`, 'gi'),
+  );
+  for (const m of stripped.matchAll(
+    new RegExp(`\\b(?:cover|runway)\\s+${NUM_TOKEN}\\s*d?\\s*->\\s*${NUM_TOKEN}\\s*d?\\b`, 'gi'),
+  )) {
+    const beforeVal = parseNumericToken(m[1] ?? '');
+    const afterVal = parseNumericToken(m[2] ?? '');
+    if (beforeVal !== null) out.push({ role: 'cover_before', value: beforeVal });
+    if (afterVal !== null) out.push({ role: 'cover_after', value: afterVal });
+  }
+
+  return out;
+}
+
+function getAllowedValuesForRole(
+  role: MetricRole,
+  matchingProposals: TrustedExplanationFacts['proposals'],
+  matchingLines: TrustedExplanationFacts['inventoryLines'],
+  matchingBridgeActions: TrustedExplanationFacts['bridgeActions'],
+): readonly number[] {
+  const vals: number[] = [];
+  switch (role) {
+    case 'transfer_units':
+      for (const p of matchingProposals) vals.push(p.transferUnits);
+      break;
+    case 'donor_stock_after':
+      for (const p of matchingProposals) vals.push(p.donorStockAfterUnits);
+      break;
+    case 'donor_reserve':
+      for (const p of matchingProposals) vals.push(p.donorProtectedReserveUnits);
+      break;
+    case 'usable_stock':
+      for (const l of matchingLines) vals.push(l.usableStockUnits);
+      for (const p of matchingProposals) vals.push(p.donorStockAfterUnits, p.donorStockBeforeUnits);
+      break;
+    case 'recommended_order':
+      for (const l of matchingLines) vals.push(l.recommendedOrderUnits);
+      break;
+    case 'bridge_units':
+      for (const l of matchingLines) vals.push(l.bridgeShortageUnits);
+      for (const b of matchingBridgeActions) vals.push(b.bridgeUnits);
+      break;
+    case 'inventory_position':
+      for (const l of matchingLines) vals.push(l.inventoryPositionUnits);
+      break;
+    case 'reorder_point':
+      for (const l of matchingLines) {
+        if (l.reorderPointUnits !== null) vals.push(l.reorderPointUnits);
+      }
+      break;
+    case 'target_stock':
+      for (const l of matchingLines) {
+        if (l.targetStockUnits !== null) vals.push(l.targetStockUnits);
+      }
+      break;
+    case 'days_of_cover':
+      for (const l of matchingLines) {
+        if (l.effectiveDaysOfCover !== null) vals.push(l.effectiveDaysOfCover);
+      }
+      for (const b of matchingBridgeActions) vals.push(b.preStockoutRunwayDays);
+      for (const p of matchingProposals) vals.push(p.recipientDaysOfCoverBefore, p.recipientDaysOfCoverAfter);
+      break;
+    case 'lead_time_days':
+      for (const l of matchingLines) vals.push(l.leadTimeDays);
+      for (const b of matchingBridgeActions) vals.push(b.standardLeadTimeDays);
+      break;
+    case 'estimated_cost':
+      for (const l of matchingLines) vals.push(l.estimatedOrderCost);
+      for (const p of matchingProposals) {
+        const matchLine = matchingLines.find((l) => l.facilityId === p.targetFacilityId && l.medicineId === p.medicineId);
+        if (matchLine) vals.push(matchLine.estimatedOrderCost);
+      }
+      break;
+    case 'order_by_days':
+      for (const l of matchingLines) {
+        if (l.orderByDays !== null) vals.push(l.orderByDays);
+      }
+      break;
+    case 'wastage_prevented':
+      for (const p of matchingProposals) vals.push(p.wastagePreventedUnits);
+      break;
+    case 'cover_before':
+      for (const p of matchingProposals) vals.push(p.recipientDaysOfCoverBefore);
+      break;
+    case 'cover_after':
+      for (const p of matchingProposals) vals.push(p.recipientDaysOfCoverAfter);
+      break;
+  }
+  return vals;
+}
+
 function isStatementRelationallyGrounded(
   statement: string,
   facts: TrustedExplanationFacts,
@@ -224,6 +444,7 @@ function isStatementRelationallyGrounded(
     numbersInStmt.push(val);
   }
 
+  const roleBindings = extractMetricRoleBindings(stripped);
   if (numbersInStmt.length === 0 && mentionedDates.length === 0) {
     return true;
   }
@@ -277,6 +498,26 @@ function isStatementRelationallyGrounded(
     return true;
   });
 
+  const matchingBridgeActions = facts.bridgeActions.filter((b) => {
+    if (mentionedProps.length > 0 && b.matchingProposalId && !mentionedProps.includes(b.matchingProposalId)) return false;
+    if (mentionedFacs.length > 0 && !mentionedFacs.includes(b.facilityId)) return false;
+    if (mentionedMeds.length > 0 && !mentionedMeds.includes(b.medicineId)) return false;
+    return true;
+  });
+
+  // 6b. Metric-level role grounding: reject numbers that exist on the entity under a different metric role
+  for (const binding of roleBindings) {
+    const allowedRoleVals = getAllowedValuesForRole(
+      binding.role,
+      matchingProposals,
+      matchingLines,
+      matchingBridgeActions,
+    );
+    if (!allowedRoleVals.some((known) => Math.abs(known - binding.value) < 1e-6)) {
+      return false;
+    }
+  }
+
   const scopedNumbers = new Set<number>(allowNetworkSummary ? facts.networkNumbers : []);
   const scopedDates = new Set<string>([facts.referenceDate]);
 
@@ -290,7 +531,7 @@ function isStatementRelationallyGrounded(
         if (mentionedBatches.includes(b.batchId)) {
           scopedNumbers.add(b.quantityUnits);
           scopedNumbers.add(b.atRiskWastageUnits);
-          scopedDates.add(b.expiryDate);
+          if (b.expiryDate !== null) scopedDates.add(b.expiryDate);
         }
       }
     } else {
@@ -300,6 +541,10 @@ function isStatementRelationallyGrounded(
   }
   for (const r of matchingRejections) {
     for (const n of r.numbers) scopedNumbers.add(n);
+  }
+  for (const b of matchingBridgeActions) {
+    for (const n of b.numbers) scopedNumbers.add(n);
+    for (const d of b.dates) scopedDates.add(d);
   }
 
   for (const d of mentionedDates) {

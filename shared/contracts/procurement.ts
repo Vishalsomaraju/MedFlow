@@ -71,9 +71,40 @@ export interface ProcurementRecommendation {
   readonly assumptions: ProcurementAssumptions;
 }
 
+export type BridgeActionCategory =
+  | 'expedite_existing_receipt'
+  | 'emergency_redistribution'
+  | 'emergency_bridge_procurement';
+
+export interface BridgeShortageAction {
+  readonly id: string;
+  readonly facilityId: string;
+  readonly medicineId: string;
+  readonly category: BridgeActionCategory;
+  readonly urgency: 'Critical';
+  readonly preStockoutRunwayDays: number;
+  readonly stockoutDate: string;
+  readonly requiredByDate: string;
+  readonly bridgeUnits: number;
+  readonly unit: string;
+  readonly existingReceiptId: string | null;
+  readonly existingReceiptArrivalDate: string | null;
+  readonly existingReceiptArrivalDays: number | null;
+  readonly existingReceiptUnits: number | null;
+  readonly matchingProposalId: string | null;
+  readonly matchingProposalDeliveryDays: number | null;
+  readonly standardLeadTimeDays: number;
+  readonly leadTimeFeasibleWithoutExpedite: boolean;
+  readonly verificationStatus: 'verified' | 'requires_human_confirmation';
+  readonly estimatedEmergencyCost: null;
+  readonly referenceUnitCost: number;
+  readonly suggestedResponse: string;
+}
+
 export interface ProcurementPlanResult {
   readonly recommendations: readonly ProcurementRecommendation[];
   readonly actionRequired: readonly ProcurementRecommendation[];
+  readonly bridgeActions: readonly BridgeShortageAction[];
   readonly totalEstimatedOrderCost: number;
   readonly currency: SupportedCurrency;
 }

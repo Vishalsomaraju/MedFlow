@@ -17,8 +17,8 @@ Observe inventory -> predict risk -> identify safe options -> explain recommenda
   * **Stockout engine:** EMA (`alpha = 0.35`) demand forecast with arithmetic mean comparison, confidence tiering (`none | low | medium | high`), distinct `unknown_demand` / `no_demand` (`null` runway, never `999`) handling, and committed receipt runway gating.
   * **Expiry engine:** Single-pass cumulative FEFO timeline simulation across sorted unexpired batches (`expiryDate` ascending, `id` tie-break) excluding expired batches from usable stock.
   * **Redistribution engine:** Enforces all 11 hard safety constraints (exact medicine identity, cold-chain storage & route compatibility, named `donorSafetyBufferDays` reserve, batch quantity cap, route capacity cap, post-handling shelf life, arrival before stockout, and single-pass multi-recipient reservation) *before* wastage-prevention-weighted feasibility selection (with FEFO tie-breaking).
-  * **Procurement engine:** Target-stock replenishment (`ROP` and `targetStock`) with chronological pre-stockout vs. post-stockout-within-horizon supply buckets, pre-arrival `bridgeShortage` calculation, and exclusion of pending (`proposed`) transfers from guaranteed supply.
-  * **Transfer lifecycle:** Atomic, version-aware, idempotent `proposed -> approved -> dispatched -> received` (plus `reject`) transitions preserving source batch identity and expiry provenance with network quantity conservation.
+  * **Procurement engine:** Target-stock replenishment (`ROP` and `targetStock`) with chronological pre-stockout vs. post-stockout-within-horizon supply buckets, actionable `bridgeActions` (`emergency_redistribution`, `expedite_existing_receipt`, `emergency_bridge_procurement` with explicit human-confirmation & unverified-cost status), and exclusion of pending (`proposed`) transfers from guaranteed supply.
+  * **Transfer lifecycle:** Atomic, version-aware, idempotent `proposed -> approved -> dispatched -> received` (plus `reject`) transitions moving dispatched stock into explicit `inTransitTransfers`, preserving active transfers across simulation mutations, revalidating undispatched `'approved'` proposals (`stale` with `invalidationReason` if unsafe), and preserving batch provenance with network quantity conservation.
   * **Safe inventory simulation controls (inside Facilities):** Receive immediate or future-dated shipments (held in pending receipts until simulation arrival date is reached), advance simulation date, deduct consumption strictly in FEFO order while appending demand history, append demand observations without overwriting history, and require explicit confirmation before destructive reset.
 * **Four focused destinations:** **Overview**, **Facilities**, **Medicines**, and **Decisions**.
 * **Optional Express 5 API + relational Gemini prose grounding:** Independently recomputes every scenario fact server-side via the shared pure engine, verifies Gemini JSON against per-entity/proposal/batch fact bindings (never flat allowlists alone), and falls back automatically to offline deterministic explanations.
@@ -56,7 +56,7 @@ Open `http://localhost:5173`. The app loads immediately into the **Canonical 3-F
 | `npm run server:start` | Run the Express 5 API server via `tsx` (also serves built `dist/` static SPA + fallback). |
 | `npm run lint` | Run Oxlint across `src`, `server`, `shared`, `tests`, and Vite/Vitest configs (0 warnings/errors). |
 | `npm run typecheck` | Run strict `tsc --noEmit` across root (`tsconfig.json`), browser (`tsconfig.app.json`), server (`tsconfig.server.json`), and tests (`tsconfig.test.json`). |
-| `npm run test:run` | Execute the Vitest unit, integration, and UI test suite (`61` tests across `13` files). |
+| `npm run test:run` | Execute the Vitest unit, integration, and UI test suite (`70` tests across `13` files). |
 | `npm run test:coverage` | Run Vitest with V8 coverage reporting. |
 | `npm run build` | Typecheck and build the production client bundle to `dist/`. |
 | `npm run preview` | Preview the production `dist/` static build locally. |
@@ -104,13 +104,13 @@ MedFlow supports two clean deployment modes:
    * Unknown `/api/*` paths return JSON `404` (`{ error: 'Not Found' }`).
    * Static files are served from `dist/`, and non-API routes fall back to `dist/index.html` (`*splat`).
 
-### Bundle Budget (Measured Phase 9 Output)
+### Bundle Budget (Measured Phase 9.1 Output)
 
-* **Budget:** Client JS bundle `<= 380 kB` raw / `<= 120 kB` gzipped; CSS `<= 35 kB` raw.
+* **Budget:** Client JS bundle `<= 380 kB` raw / `<= 120 kB` gzipped; CSS `<= 35 kB` raw *(note: raw JS grew `+4.08 kB` above `380 kB` in Phase 9.1 due to bridge-shortage actionability and in-transit/stale lifecycle state; gzip remains well within `120 kB` budget)*.
 * **Measured Production Output (`dist/`):**
   * `dist/index.html`: `0.78 kB` (`0.46 kB` gzip)
-  * `dist/assets/index-*.css`: `22.96 kB` (`5.02 kB` gzip)
-  * `dist/assets/index-*.js`: `361.27 kB` (`102.52 kB` gzip)
+  * `dist/assets/index-*.css`: `24.22 kB` (`5.15 kB` gzip)
+  * `dist/assets/index-*.js`: `384.08 kB` (`107.50 kB` gzip)
 
 ---
 

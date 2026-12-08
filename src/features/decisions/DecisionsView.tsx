@@ -5,7 +5,7 @@ import type { TransferProposal } from '@shared/contracts/redistribution';
 import { ExplanationPanel } from '@/components/shared/ExplanationPanel';
 import { NetworkTopologySvg } from '@/components/shared/NetworkTopologySvg';
 import { RiskBadge, TransferStatusBadge } from '@/components/shared/RiskBadge';
-import { formatCurrency, formatDays, formatRejectionReason } from '@/lib/format/formatters';
+import { formatBridgeCategory, formatCurrency, formatDays, formatRejectionReason } from '@/lib/format/formatters';
 import { TransferDetailPanel } from './TransferDetailPanel';
 
 type DecisionKindFilter = 'all' | 'transfers' | 'procurement';
@@ -197,6 +197,71 @@ export function DecisionsView({
 
       {kindFilter !== 'transfers' && (
         <section aria-labelledby="procurement-heading" className="space-y-3">
+          {procurement.bridgeActions.length > 0 && (
+            <div
+              aria-labelledby="bridge-actions-heading"
+              className="rounded-lg border border-rose-500/50 bg-rose-950/25 p-4 text-xs"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 id="bridge-actions-heading" className="text-sm font-semibold text-rose-200">
+                  Urgent Bridge Shortage Actions ({procurement.bridgeActions.length})
+                </h3>
+                <span className="text-[11px] text-rose-200/80">
+                  Pre-arrival coverage gaps even when long-term replenishment order quantity is 0
+                </span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {procurement.bridgeActions.map((action) => (
+                  <li
+                    key={action.id}
+                    className="rounded border border-rose-500/30 bg-slate-950/75 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-white">
+                        {formatBridgeCategory(action.category)}: {action.facilityId} · {action.medicineId} ({action.bridgeUnits}{' '}
+                        {action.unit} bridge needed by {action.requiredByDate})
+                      </p>
+                      <span
+                        className={
+                          action.verificationStatus === 'verified'
+                            ? 'rounded border border-emerald-500/40 bg-emerald-950/60 px-2 py-0.5 font-medium text-emerald-200'
+                            : 'rounded border border-amber-500/50 bg-amber-950/60 px-2 py-0.5 font-medium text-amber-200'
+                        }
+                      >
+                        {action.verificationStatus === 'verified'
+                          ? 'Verified route'
+                          : 'Requires human confirmation'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-slate-300">
+                      Current runway: {formatDays(action.preStockoutRunwayDays)} (stockout {action.stockoutDate}) · Std. lead time:{' '}
+                      {action.standardLeadTimeDays} d
+                      {action.existingReceiptId !== null && action.existingReceiptArrivalDate !== null
+                        ? ` · Existing receipt ${action.existingReceiptId} (${action.existingReceiptUnits} ${action.unit}) due ${action.existingReceiptArrivalDate}`
+                        : ''}
+                    </p>
+                    <p className="mt-1 text-slate-200">{action.suggestedResponse}</p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span>
+                        Emergency / expedite cost: Unverified (standard contract unit ref:{' '}
+                        {formatCurrency(action.referenceUnitCost, procurement.currency)}/{action.unit})
+                      </span>
+                      {action.matchingProposalId && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectProposalId(action.matchingProposalId)}
+                          className="rounded border border-emerald-400/70 bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800"
+                        >
+                          Inspect transfer {action.matchingProposalId}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="procurement-heading" className="text-sm font-semibold text-white">
               Target-Stock Procurement Recommendations ({procurement.actionRequired.length} orders needed)

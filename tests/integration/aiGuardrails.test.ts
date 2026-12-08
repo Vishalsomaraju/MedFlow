@@ -135,6 +135,71 @@ describe('AI guardrails, relational fact grounding & fallback (Priority Three)',
     );
     expect(unsupportedDate.body.generatedBy).toBe('deterministic');
     expect(unsupportedDate.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    // 6. Metric-role swaps using real entity numbers (must be rejected!)
+    const swappedTransferWithDonorAfter = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        donorDecisions: ['FAC-B transfers 85 vials of MED-X from BCH-B-X01 to FAC-A while keeping 15 vials above 26 reserve.'],
+      }),
+    );
+    expect(swappedTransferWithDonorAfter.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedTransferWithDonorBefore = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        donorDecisions: ['FAC-B transfers 100 vials of MED-X from BCH-B-X01 to FAC-A while keeping 85 vials above 26 reserve.'],
+      }),
+    );
+    expect(swappedTransferWithDonorBefore.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedDonorRemainingAndReserve = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        donorDecisions: ['FAC-B transfers 15 vials of MED-X from BCH-B-X01 to FAC-A while keeping 26 vials above 85 reserve.'],
+      }),
+    );
+    expect(swappedDonorRemainingAndReserve.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedStockAndOrder = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        whyAtRisk: ['FAC-A holds 29 vials of MED-X with 4 days cover below 6 days lead time.'],
+      }),
+    );
+    expect(swappedStockAndOrder.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedOrderWithStock = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        procurementGuidance: ['FAC-A MED-X must order 5 vials of MED-X to reach target 34.'],
+      }),
+    );
+    expect(swappedOrderWithStock.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedCoverAndLeadTime = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        whyAtRisk: ['FAC-A holds 5 vials of MED-X with 6 days cover below 4 days lead time.'],
+      }),
+    );
+    expect(swappedCoverAndLeadTime.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedRopAndTarget = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        procurementGuidance: ['FAC-A MED-X drops below 34 ROP and requires 29 vials toward target 14.'],
+      }),
+    );
+    expect(swappedRopAndTarget.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
+
+    const swappedCostAndOrder = await postExplanation(async () =>
+      JSON.stringify({
+        ...BASE_VALID,
+        procurementGuidance: ['FAC-A MED-X order 29 vials est. USD 29.'],
+      }),
+    );
+    expect(swappedCostAndOrder.body.fallbackReason).toBe('AI_OUTPUT_REJECTED');
   });
 
   it('rejects hallucinated facilities/proposals, comma-split 1,000, unexpected fields, excessive output, malformed JSON, HTML, and clinical language', async () => {

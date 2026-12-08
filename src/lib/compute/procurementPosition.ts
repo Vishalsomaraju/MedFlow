@@ -1,5 +1,6 @@
 import type {
   FacilityMedicineInventory,
+  InTransitTransfer,
   StockoutResult,
 } from '@shared/contracts/domain';
 import type {
@@ -14,12 +15,21 @@ interface ScheduledInboundEvent {
   readonly kind: 'receipt' | 'transfer';
   readonly id: string;
   readonly arrivalDays: number;
+  readonly expectedDate: string;
+  readonly quantityUnits: number;
+}
+
+export interface PostStockoutReceiptDetail {
+  readonly id: string;
+  readonly expectedArrivalDate: string;
+  readonly arrivalDays: number;
   readonly quantityUnits: number;
 }
 
 export interface TimePhasedSupplyProjection {
   readonly breakdown: InventoryPositionBreakdown;
   readonly earliestPostStockoutArrivalDays: number | null;
+  readonly earliestPostStockoutReceipt: PostStockoutReceiptDetail | null;
   readonly boundaryArrivalAtStockout: boolean;
   readonly preStockoutRunwayDays: number | null;
   readonly targetHorizonDays: number;
@@ -31,10 +41,13 @@ export function computeTimePhasedSupply(
   proposals: readonly TransferProposal[],
   referenceDate: string,
   targetHorizonDays: number,
+  inTransitTransfers: readonly InTransitTransfer[] = [],
 ): TimePhasedSupplyProjection {
   let pendingProposalsExcludedUnits = 0;
   let allocatedOutboundUnits = 0;
   const inboundEvents: ScheduledInboundEvent[] = [];
+  const inTransitIds = new Set<string>(inTransitTransfers.map((t) => t.id));
+  const seenInboundTransferIds = new Set<string>();
 
   for (const receipt of record.incomingReceipts) {
     if (receipt.status !== 'committed' || receipt.medicineId !== record.medicineId) continue;
@@ -44,7 +57,26 @@ export function computeTimePhasedSupply(
         kind: 'receipt',
         id: receipt.id,
         arrivalDays,
+        expectedDate: receipt.expectedArrivalDate,
         quantityUnits: receipt.quantityUnits,
+      });
+    }
+  }
+
+  for (const xfer of inTransitTransfers) {
+    if (xfer.medicineId !== record.medicineId || xfer.targetFacilityId !== record.facilityId) continue;
+    seenInboundTransferIds.add(xfer.id);
+    const arrivalDays =
+      xfer.dispatchedDate === referenceDate
+        ? xfer.effectiveDeliveryDays
+        : Math.max(0, daysBetweenIsoDates(referenceDate, xfer.expectedReadyDate));
+    if (arrivalDays >= 0 && arrivalDays <= targetHorizonDays) {
+      inboundEvents.push({
+        kind: 'transfer',
+        id: xfer.id,
+        arrivalDays,
+        expectedDate: xfer.expectedReadyDate,
+        quantityUnits: xfer.transferUnits,
       });
     }
   }
@@ -52,12 +84,13 @@ export function computeTimePhasedSupply(
   for (const proposal of proposals) {
     if (proposal.medicineId !== record.medicineId) continue;
     if (proposal.targetFacilityId === record.facilityId) {
-      if (proposal.status === 'approved' || proposal.status === 'dispatched') {
+      if ((proposal.status === 'approved' || proposal.status === 'dispatched') && !seenInboundTransferIds.has(proposal.id)) {
         if (proposal.effectiveDeliveryDays >= 0 && proposal.effectiveDeliveryDays <= targetHorizonDays) {
           inboundEvents.push({
             kind: 'transfer',
             id: proposal.id,
             arrivalDays: proposal.effectiveDeliveryDays,
+            expectedDate: proposal.expectedReadyDate,
             quantityUnits: proposal.transferUnits,
           });
         }
@@ -65,8 +98,10 @@ export function computeTimePhasedSupply(
         pendingProposalsExcludedUnits += proposal.transferUnits;
       }
     }
+    const isPhysicallyInTransit = proposal.status === 'dispatched' && inTransitIds.has(proposal.id);
     if (
       proposal.sourceFacilityId === record.facilityId &&
+      !isPhysicallyInTransit &&
       (proposal.status === 'proposed' || proposal.status === 'approved' || proposal.status === 'dispatched')
     ) {
       allocatedOutboundUnits += proposal.transferUnits;
@@ -84,6 +119,7 @@ export function computeTimePhasedSupply(
   let approvedTransfersBeforeStockoutUnits = 0;
   let approvedTransfersAfterStockoutUnits = 0;
   let earliestPostStockoutArrivalDays: number | null = null;
+  let earliestPostStockoutReceipt: PostStockoutReceiptDetail | null = null;
   let boundaryArrivalAtStockout = false;
 
   for (const event of inboundEvents) {
@@ -100,6 +136,17 @@ export function computeTimePhasedSupply(
       }
       if (earliestPostStockoutArrivalDays === null || event.arrivalDays < earliestPostStockoutArrivalDays) {
         earliestPostStockoutArrivalDays = event.arrivalDays;
+      }
+      if (
+        event.kind === 'receipt' &&
+        (earliestPostStockoutReceipt === null || event.arrivalDays < earliestPostStockoutReceipt.arrivalDays)
+      ) {
+        earliestPostStockoutReceipt = {
+          id: event.id,
+          expectedArrivalDate: event.expectedDate,
+          arrivalDays: event.arrivalDays,
+          quantityUnits: event.quantityUnits,
+        };
       }
     } else if (event.arrivalDays === 0) {
       // Zero/unknown demand on-hand vs future horizon receipts stay cleanly accounted without inventing shortage timing
@@ -146,6 +193,7 @@ export function computeTimePhasedSupply(
       inventoryPositionUnits,
     },
     earliestPostStockoutArrivalDays,
+    earliestPostStockoutReceipt,
     boundaryArrivalAtStockout,
     preStockoutRunwayDays,
     targetHorizonDays,

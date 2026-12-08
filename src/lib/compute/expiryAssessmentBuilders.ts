@@ -12,6 +12,41 @@ export interface BatchWithDays {
   readonly daysUntilExpiry: number;
 }
 
+export function buildUnknownExpiryBatchAssessment(
+  facilityId: string,
+  medicine: Medicine,
+  batch: Batch,
+  forecastDailyDemand: number | null,
+  currency: SupportedCurrency,
+): BatchExpiryAssessment {
+  return {
+    facilityId,
+    medicineId: medicine.id,
+    batchId: batch.id,
+    batchQuantityUnits: batch.quantityUnits,
+    expiryDate: null,
+    daysUntilExpiry: null,
+    isExpired: false,
+    fefoOrderIndex: -1,
+    forecastDailyDemand,
+    timelineStartDay: null,
+    timelineEndDay: null,
+    availableWindowDays: null,
+    demandAllocatedUnits: null,
+    consumedUnits: null,
+    remainingAtExpiryUnits: null,
+    atRiskWastageUnits: 0,
+    expiredUnits: 0,
+    estimatedAtRiskValue: 0,
+    estimatedExpiredValue: 0,
+    currency,
+    isEstimate: true,
+    recommendedAction: 'VerifyBatchExpiry',
+    riskLevel: 'Unknown',
+    reasonCodes: ['UNKNOWN_EXPIRY_DATE'],
+  };
+}
+
 export function classifyBatchExpiryAction(
   daysUntilExpiry: number,
   atRiskWastageUnits: number,

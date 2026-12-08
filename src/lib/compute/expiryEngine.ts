@@ -1,4 +1,5 @@
 import type {
+  Batch,
   FacilityMedicineInventory,
   Medicine,
   ScenarioDataset,
@@ -22,6 +23,7 @@ import {
   buildBatchReasonCodes,
   buildExpiredBatchAssessment,
   buildUnknownDemandBatchAssessment,
+  buildUnknownExpiryBatchAssessment,
   classifyBatchExpiryAction,
 } from './expiryAssessmentBuilders';
 import { computeEmaConsumption } from './stockoutEngine';
@@ -29,15 +31,27 @@ import { computeEmaConsumption } from './stockoutEngine';
 function partitionBatches(
   record: FacilityMedicineInventory,
   referenceDate: string,
-): { readonly expiredSorted: readonly BatchWithDays[]; readonly usableSorted: readonly BatchWithDays[] } {
-  const withDays: BatchWithDays[] = record.batches.map((batch) => {
+): {
+  readonly unknownExpirySorted: readonly Batch[];
+  readonly expiredSorted: readonly BatchWithDays[];
+  readonly usableSorted: readonly BatchWithDays[];
+} {
+  const unknownExpiry: Batch[] = [];
+  const withDays: BatchWithDays[] = [];
+
+  for (const batch of record.batches) {
     if (batch.medicineId !== record.medicineId) {
       throw new RangeError(`Batch '${batch.id}' medicineId '${batch.medicineId}' does not match '${record.medicineId}'.`);
     }
     assertNonNegativeInteger(batch.quantityUnits, `batch '${batch.id}' quantityUnits`);
-    return { batch, daysUntilExpiry: daysBetweenIsoDates(referenceDate, batch.expiryDate) };
-  });
+    if (batch.expiryDate === null) {
+      unknownExpiry.push(batch);
+    } else {
+      withDays.push({ batch, daysUntilExpiry: daysBetweenIsoDates(referenceDate, batch.expiryDate) });
+    }
+  }
 
+  const unknownExpirySorted = unknownExpiry.sort((a, b) => a.id.localeCompare(b.id));
   const expiredSorted = withDays
     .filter((b) => b.daysUntilExpiry <= 0)
     .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry || a.batch.id.localeCompare(b.batch.id));
@@ -45,7 +59,7 @@ function partitionBatches(
     .filter((b) => b.daysUntilExpiry > 0)
     .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry || a.batch.id.localeCompare(b.batch.id));
 
-  return { expiredSorted, usableSorted };
+  return { unknownExpirySorted, expiredSorted, usableSorted };
 }
 
 function buildExpiryAssumptions(
@@ -79,15 +93,20 @@ export function assessFacilityMedicineExpiry(
   }
   assertNonNegativeFinite(medicine.unitCost, 'medicine.unitCost');
 
-  const { expiredSorted, usableSorted } = partitionBatches(record, referenceDate);
+  const { unknownExpirySorted, expiredSorted, usableSorted } = partitionBatches(record, referenceDate);
   const forecastDailyDemand =
     record.consumptionHistory.length === 0
       ? null
       : computeEmaConsumption(record.consumptionHistory, policy.emaAlpha);
 
-  const assessments: BatchExpiryAssessment[] = expiredSorted.map((item) =>
-    buildExpiredBatchAssessment(record.facilityId, medicine, item, forecastDailyDemand, currency),
-  );
+  const assessments: BatchExpiryAssessment[] = [
+    ...expiredSorted.map((item) =>
+      buildExpiredBatchAssessment(record.facilityId, medicine, item, forecastDailyDemand, currency),
+    ),
+    ...unknownExpirySorted.map((batch) =>
+      buildUnknownExpiryBatchAssessment(record.facilityId, medicine, batch, forecastDailyDemand, currency),
+    ),
+  ];
 
   let currentDay = 0;
   let totalDemandAllocated = 0;
@@ -206,7 +225,7 @@ export function analyzeAllExpiryRisks(
     (a, b) =>
       Number(b.isExpired) - Number(a.isExpired) ||
       b.atRiskWastageUnits - a.atRiskWastageUnits ||
-      a.daysUntilExpiry - b.daysUntilExpiry ||
+      (a.daysUntilExpiry ?? Number.POSITIVE_INFINITY) - (b.daysUntilExpiry ?? Number.POSITIVE_INFINITY) ||
       a.facilityId.localeCompare(b.facilityId) ||
       a.medicineId.localeCompare(b.medicineId) ||
       a.batchId.localeCompare(b.batchId),

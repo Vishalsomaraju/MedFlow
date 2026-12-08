@@ -1,5 +1,6 @@
 import type {
   TrustedBatchFact,
+  TrustedBridgeActionFact,
   TrustedExplanationFacts,
   TrustedInventoryLineFact,
   TrustedProposalFact,
@@ -72,12 +73,14 @@ export function extractTrustedFacts(evaluation: NetworkEvaluation): TrustedExpla
     const batches: TrustedBatchFact[] = (inv?.batches ?? []).map((b) => {
       knownIds.add(b.id);
       batchIds.add(b.id);
-      knownDates.add(b.expiryDate);
-      lineDates.add(b.expiryDate);
+      if (b.expiryDate !== null) {
+        knownDates.add(b.expiryDate);
+        lineDates.add(b.expiryDate);
+      }
       lineNumbers.add(b.quantityUnits);
       const batchExp = expBatchMap.get(b.id);
       if (batchExp) {
-        lineNumbers.add(batchExp.daysUntilExpiry);
+        if (batchExp.daysUntilExpiry !== null) lineNumbers.add(batchExp.daysUntilExpiry);
         lineNumbers.add(batchExp.atRiskWastageUnits);
         lineNumbers.add(batchExp.estimatedAtRiskValue);
       }
@@ -222,11 +225,53 @@ export function extractTrustedFacts(evaluation: NetworkEvaluation): TrustedExpla
     estimatedOrderCost: rec.estimatedOrderCost,
   }));
 
+  const bridgeActions: TrustedBridgeActionFact[] = procurement.bridgeActions.map((b) => {
+    knownIds.add(b.id);
+    if (b.existingReceiptId) knownIds.add(b.existingReceiptId);
+    knownDates.add(b.stockoutDate);
+    knownDates.add(b.requiredByDate);
+    if (b.existingReceiptArrivalDate) knownDates.add(b.existingReceiptArrivalDate);
+    const bridgeNums = [
+      b.preStockoutRunwayDays,
+      b.bridgeUnits,
+      b.standardLeadTimeDays,
+      b.referenceUnitCost,
+      ...(b.existingReceiptArrivalDays !== null ? [b.existingReceiptArrivalDays] : []),
+      ...(b.existingReceiptUnits !== null ? [b.existingReceiptUnits] : []),
+      ...(b.matchingProposalDeliveryDays !== null ? [b.matchingProposalDeliveryDays] : []),
+    ];
+    for (const n of bridgeNums) knownNumbers.add(n);
+    const bridgeDates = [
+      scenario.referenceDate,
+      b.stockoutDate,
+      b.requiredByDate,
+      ...(b.existingReceiptArrivalDate ? [b.existingReceiptArrivalDate] : []),
+    ];
+    return {
+      id: b.id,
+      facilityId: b.facilityId,
+      medicineId: b.medicineId,
+      category: b.category,
+      preStockoutRunwayDays: b.preStockoutRunwayDays,
+      stockoutDate: b.stockoutDate,
+      requiredByDate: b.requiredByDate,
+      bridgeUnits: b.bridgeUnits,
+      standardLeadTimeDays: b.standardLeadTimeDays,
+      existingReceiptId: b.existingReceiptId,
+      existingReceiptArrivalDate: b.existingReceiptArrivalDate,
+      existingReceiptUnits: b.existingReceiptUnits,
+      matchingProposalId: b.matchingProposalId,
+      numbers: bridgeNums,
+      dates: bridgeDates,
+    };
+  });
+
   const networkNumbers = [
     scenario.version,
     atRiskFacilities.length,
     proposals.length,
     procurementActions.length,
+    bridgeActions.length,
     procurement.totalEstimatedOrderCost,
   ];
   for (const n of networkNumbers) knownNumbers.add(n);
@@ -249,6 +294,7 @@ export function extractTrustedFacts(evaluation: NetworkEvaluation): TrustedExpla
     proposals,
     rejections,
     procurementActions,
+    bridgeActions,
     networkNumbers,
   };
 }

@@ -43,13 +43,20 @@ export function generateDeterministicExplanation(
             `${p.id}: capped at ${p.transferUnits} ${p.unit} by ${p.cappedBy} (saves ${p.wastagePreventedUnits} expiring ${p.unit}).`,
         );
 
+  const bridgeGuidance = facts.bridgeActions.slice(0, 3).map((b) =>
+    b.existingReceiptId && b.existingReceiptArrivalDate
+      ? `Bridge needed (${b.facilityId} ${b.medicineId}): bridge ${b.bridgeUnits} units by ${b.requiredByDate} (runway ${b.preStockoutRunwayDays}d vs ${b.standardLeadTimeDays}d lead time; expedite ${b.existingReceiptId} due ${b.existingReceiptArrivalDate}).`
+      : `Bridge needed (${b.facilityId} ${b.medicineId}): bridge ${b.bridgeUnits} units by ${b.requiredByDate} (runway ${b.preStockoutRunwayDays}d vs ${b.standardLeadTimeDays}d lead time).`,
+  );
+  const regularGuidance = facts.procurementActions.slice(0, 4).map(
+    (rec) =>
+      `${rec.facilityId} ${rec.medicineId}: inventory position ${rec.inventoryPositionUnits} <= ROP ${rec.reorderPointUnits}; order ${rec.recommendedOrderUnits} ${rec.unit} to reach target ${rec.targetStockUnits} (order within ${rec.orderByDays ?? 0}d, est. ${facts.currency} ${rec.estimatedOrderCost}).`,
+  );
+  const combinedProcurement = [...bridgeGuidance, ...regularGuidance].slice(0, 6);
   const procurementGuidance =
-    facts.procurementActions.length === 0
-      ? ['No immediate target-stock replenishment orders required under current inventory positions.']
-      : facts.procurementActions.slice(0, 6).map(
-          (rec) =>
-            `${rec.facilityId} ${rec.medicineId}: inventory position ${rec.inventoryPositionUnits} <= ROP ${rec.reorderPointUnits}; order ${rec.recommendedOrderUnits} ${rec.unit} to reach target ${rec.targetStockUnits} (order within ${rec.orderByDays ?? 0}d, est. ${facts.currency} ${rec.estimatedOrderCost}).`,
-        );
+    combinedProcurement.length === 0
+      ? ['No immediate target-stock replenishment orders or bridge shortages required under current inventory positions.']
+      : combinedProcurement;
 
   return {
     summary,

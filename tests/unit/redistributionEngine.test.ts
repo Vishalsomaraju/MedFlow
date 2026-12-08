@@ -368,4 +368,31 @@ describe('redistributionEngine', () => {
       wastagePreventedUnits: 24,
     });
   });
+
+  it('rejects batches with unknown expiry date using explicit BATCH_EXPIRY_UNKNOWN diagnostics', () => {
+    const scenario: ScenarioDataset = {
+      ...BENCHMARK_SCENARIO,
+      inventory: BENCHMARK_SCENARIO.inventory.map((rec) =>
+        rec.facilityId === 'FAC-B' && rec.medicineId === 'MED-X'
+          ? {
+              ...rec,
+              batches: [
+                { id: 'BCH-B-UNKNOWN', medicineId: 'MED-X', quantityUnits: 20, expiryDate: null },
+                ...rec.batches,
+              ],
+            }
+          : rec,
+      ),
+    };
+    const { plan } = runPipeline(scenario);
+    expect(plan.rejections).toContainEqual(
+      expect.objectContaining({
+        sourceFacilityId: 'FAC-B',
+        targetFacilityId: 'FAC-A',
+        medicineId: 'MED-X',
+        batchId: 'BCH-B-UNKNOWN',
+        reasonCode: 'BATCH_EXPIRY_UNKNOWN',
+      }),
+    );
+  });
 });

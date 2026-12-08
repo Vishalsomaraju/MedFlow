@@ -53,22 +53,31 @@ export function computeEmaConsumption(
 export function deriveUsableAndExpiredStock(
   record: FacilityMedicineInventory,
   referenceDate: string,
-): { readonly usableStockUnits: number; readonly expiredStockUnits: number } {
+): {
+  readonly usableStockUnits: number;
+  readonly expiredStockUnits: number;
+  readonly unknownExpiryStockUnits: number;
+} {
   if (!isValidIsoDate(referenceDate)) {
     throw new RangeError('referenceDate must be a valid ISO YYYY-MM-DD date.');
   }
   let usableStockUnits = 0;
   let expiredStockUnits = 0;
+  let unknownExpiryStockUnits = 0;
   for (const batch of record.batches) {
     if (batch.medicineId !== record.medicineId) {
       throw new RangeError(`Batch '${batch.id}' medicineId '${batch.medicineId}' does not match '${record.medicineId}'.`);
     }
     assertNonNegativeInteger(batch.quantityUnits, `batch '${batch.id}' quantityUnits`);
+    if (batch.expiryDate === null) {
+      unknownExpiryStockUnits += batch.quantityUnits;
+      continue;
+    }
     const daysUntilExpiry = daysBetweenIsoDates(referenceDate, batch.expiryDate);
     if (daysUntilExpiry > 0) usableStockUnits += batch.quantityUnits;
     else expiredStockUnits += batch.quantityUnits;
   }
-  return { usableStockUnits, expiredStockUnits };
+  return { usableStockUnits, expiredStockUnits, unknownExpiryStockUnits };
 }
 
 export function classifyForecastConfidence(
@@ -129,19 +138,24 @@ export function predictStockout(
     throw new RangeError(`Inventory medicineId '${record.medicineId}' does not match '${medicine.id}'.`);
   }
   assertPositiveFinite(medicine.leadTimeDays, 'medicine.leadTimeDays');
-  const { usableStockUnits, expiredStockUnits } = deriveUsableAndExpiredStock(record, referenceDate);
+  const { usableStockUnits, expiredStockUnits, unknownExpiryStockUnits } = deriveUsableAndExpiredStock(
+    record,
+    referenceDate,
+  );
   const historyLength = record.consumptionHistory.length;
   const forecastConfidence = classifyForecastConfidence(historyLength, policy);
   const assumptions = buildAssumptions(referenceDate, historyLength, medicine.leadTimeDays, policy);
   const reasonCodes: StockoutReasonCode[] = [];
   if (usableStockUnits === 0) reasonCodes.push('ZERO_USABLE_STOCK');
   if (expiredStockUnits > 0) reasonCodes.push('EXPIRED_BATCHES_EXCLUDED');
+  if (unknownExpiryStockUnits > 0) reasonCodes.push('UNKNOWN_EXPIRY_STOCK_EXCLUDED');
 
   const sharedBase = {
     facilityId: record.facilityId,
     medicineId: record.medicineId,
     usableStockUnits,
     expiredStockUnits,
+    unknownExpiryStockUnits,
     leadTimeDays: medicine.leadTimeDays,
     safetyBufferDays: policy.stockoutWarningBufferDays,
     historyLength,

@@ -2,7 +2,7 @@ import type { NetworkEvaluation } from '@shared/contracts/lifecycle';
 import type { TransferProposal } from '@shared/contracts/redistribution';
 import { RiskBadge, TransferStatusBadge } from '@/components/shared/RiskBadge';
 import { RunwayChartSvg } from '@/components/shared/RunwayChartSvg';
-import { formatCurrency, formatDays, formatDemand } from '@/lib/format/formatters';
+import { formatBridgeCategory, formatCurrency, formatDays, formatDemand } from '@/lib/format/formatters';
 
 interface OverviewViewProps {
   readonly evaluation: NetworkEvaluation;
@@ -26,6 +26,7 @@ export function OverviewView({
   const totalAtRiskValue = expirySummaries.reduce((sum, e) => sum + e.totalEstimatedAtRiskValue, 0);
   const activeProposals = proposals.filter((p) => p.status !== 'rejected' && p.status !== 'stale' && p.status !== 'received');
   const priorityProposals = activeProposals.slice(0, 5);
+  const urgentBridgeActions = procurement.bridgeActions.slice(0, 3);
   const immediateProcurements = procurement.actionRequired.slice(0, 3);
 
   return (
@@ -134,10 +135,38 @@ export function OverviewView({
           </button>
         </div>
 
-        {priorityProposals.length === 0 && immediateProcurements.length === 0 ? (
+        {priorityProposals.length === 0 && urgentBridgeActions.length === 0 && immediateProcurements.length === 0 ? (
           <p className="mt-2 text-sm text-slate-300">No urgent redistribution or procurement actions pending.</p>
         ) : (
           <ul className="mt-3 space-y-2">
+            {urgentBridgeActions.map((bridge) => (
+              <li
+                key={bridge.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded border border-rose-500/40 bg-rose-950/20 px-3 py-2.5 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-semibold text-white">
+                    {formatBridgeCategory(bridge.category)}: {bridge.bridgeUnits} {bridge.unit} of {bridge.medicineId} at{' '}
+                    {bridge.facilityId} (needed by {bridge.requiredByDate})
+                  </p>
+                  <p className="text-slate-300">{bridge.suggestedResponse}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RiskBadge level={bridge.urgency} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      bridge.matchingProposalId
+                        ? onInspectProposal(bridge.matchingProposalId)
+                        : onOpenDecisions()
+                    }
+                    className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 font-semibold text-slate-100 hover:bg-slate-700"
+                  >
+                    {bridge.matchingProposalId ? 'Inspect transfer' : 'Review bridge in Decisions'}
+                  </button>
+                </div>
+              </li>
+            ))}
             {priorityProposals.map((p) => (
               <li
                 key={p.id}

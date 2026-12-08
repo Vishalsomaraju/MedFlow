@@ -31,7 +31,13 @@ export function App() {
 
   const urgentCount =
     proposals.filter((p) => p.status === 'proposed' || p.status === 'approved' || p.status === 'dispatched').length +
-    evaluation.procurement.actionRequired.length;
+    evaluation.procurement.actionRequired.length +
+    evaluation.procurement.bridgeActions.filter(
+      (b) =>
+        !evaluation.procurement.actionRequired.some(
+          (a) => a.facilityId === b.facilityId && a.medicineId === b.medicineId,
+        ),
+    ).length;
 
   return (
     <AppShell

@@ -53,6 +53,15 @@ export function TransferDetailPanel({
         <TransferStatusBadge status={proposal.status} />
       </div>
 
+      {proposal.status === 'stale' && proposal.invalidationReason && (
+        <div
+          role="note"
+          className="mt-3 rounded border border-amber-500/50 bg-amber-950/60 px-3 py-2 text-amber-100"
+        >
+          <span className="font-semibold">Marked stale after scenario change:</span> {proposal.invalidationReason}
+        </div>
+      )}
+
       <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
           <dt className="font-medium text-slate-400">Source &amp; Destination</dt>

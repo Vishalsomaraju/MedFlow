@@ -174,26 +174,34 @@ export function useScenarioSimulation() {
 
   const simulateShipment = useCallback(
     (input: SimulatedShipmentInput) =>
-      commitMutationResult(simulateShipmentReceipt(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
-    [bundle.evaluation.scenario, commitMutationResult],
+      commitMutationResult(
+        simulateShipmentReceipt(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY, bundle.proposals),
+      ),
+    [bundle.evaluation.scenario, bundle.proposals, commitMutationResult],
   );
 
   const advanceDate = useCallback(
     (days = 1) =>
-      commitMutationResult(advanceSimulationDate(bundle.evaluation.scenario, days, DEFAULT_SUPPLY_POLICY)),
-    [bundle.evaluation.scenario, commitMutationResult],
+      commitMutationResult(
+        advanceSimulationDate(bundle.evaluation.scenario, days, DEFAULT_SUPPLY_POLICY, bundle.proposals),
+      ),
+    [bundle.evaluation.scenario, bundle.proposals, commitMutationResult],
   );
 
   const simulateConsumption = useCallback(
     (input: SimulatedConsumptionInput) =>
-      commitMutationResult(simulateConsumptionEvent(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
-    [bundle.evaluation.scenario, commitMutationResult],
+      commitMutationResult(
+        simulateConsumptionEvent(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY, bundle.proposals),
+      ),
+    [bundle.evaluation.scenario, bundle.proposals, commitMutationResult],
   );
 
   const addDemandObservation = useCallback(
     (input: SimulatedDemandInput) =>
-      commitMutationResult(appendDemandObservation(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY)),
-    [bundle.evaluation.scenario, commitMutationResult],
+      commitMutationResult(
+        appendDemandObservation(bundle.evaluation.scenario, input, DEFAULT_SUPPLY_POLICY, bundle.proposals),
+      ),
+    [bundle.evaluation.scenario, bundle.proposals, commitMutationResult],
   );
 
   const dismissRecoveryNotice = useCallback(() => {

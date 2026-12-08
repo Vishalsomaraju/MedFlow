@@ -25,7 +25,7 @@ export interface Batch {
   readonly id: string;
   readonly medicineId: string;
   readonly quantityUnits: number;
-  readonly expiryDate: string;
+  readonly expiryDate: string | null;
 }
 
 interface IncomingReceiptBase {
@@ -59,6 +59,24 @@ export interface TransportRoute {
   readonly transferCost: number;
 }
 
+export interface InTransitTransfer {
+  readonly id: string;
+  readonly sourceFacilityId: string;
+  readonly targetFacilityId: string;
+  readonly medicineId: string;
+  readonly batchId: string;
+  readonly batchExpiryDate: string;
+  readonly transferUnits: number;
+  readonly unit: string;
+  readonly transitHours: number;
+  readonly handlingBufferHours: number;
+  readonly effectiveDeliveryDays: number;
+  readonly dispatchedDate: string;
+  readonly expectedReadyDate: string;
+  readonly transferCost: number;
+  readonly currency: SupportedCurrency;
+}
+
 export interface ScenarioDataset {
   readonly id: string;
   readonly name: string;
@@ -70,6 +88,7 @@ export interface ScenarioDataset {
   readonly medicines: readonly Medicine[];
   readonly routes: readonly TransportRoute[];
   readonly inventory: readonly FacilityMedicineInventory[];
+  readonly inTransitTransfers?: readonly InTransitTransfer[];
 }
 
 export type TransferStatus =
@@ -105,6 +124,7 @@ export type StockoutReasonCode =
   | 'ZERO_FORECAST_DEMAND'
   | 'ZERO_USABLE_STOCK'
   | 'EXPIRED_BATCHES_EXCLUDED'
+  | 'UNKNOWN_EXPIRY_STOCK_EXCLUDED'
   | 'SHORT_HISTORY_LOW_CONFIDENCE'
   | 'INBOUND_RECEIPT_EXTENDS_RUNWAY'
   | 'BELOW_CRITICAL_RUNWAY'
@@ -131,6 +151,7 @@ interface StockoutResultBase {
   readonly medicineId: string;
   readonly usableStockUnits: number;
   readonly expiredStockUnits: number;
+  readonly unknownExpiryStockUnits: number;
   readonly leadTimeDays: number;
   readonly safetyBufferDays: number;
   readonly historyLength: number;

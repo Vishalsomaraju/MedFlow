@@ -1,6 +1,7 @@
 import type { Batch, IncomingReceipt, ScenarioDataset } from '@shared/contracts/domain';
 import type { NetworkEvaluation } from '@shared/contracts/lifecycle';
 import { DEFAULT_SUPPLY_POLICY, type SupplyPolicyConfig } from '@shared/contracts/policy';
+import type { TransferProposal } from '@shared/contracts/redistribution';
 import { addDaysToIsoDate, daysBetweenIsoDates, isValidIsoDate } from './assertions';
 import { recomputeNetworkState } from './transferLifecycle';
 
@@ -33,6 +34,7 @@ export function simulateShipmentReceipt(
   scenario: ScenarioDataset,
   input: SimulatedShipmentInput,
   policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
+  existingProposals: readonly TransferProposal[] = [],
 ): SimulationMutationResult {
   const batchId = input.batchId.trim();
   if (batchId.length === 0 || batchId.length > 60) {
@@ -96,7 +98,7 @@ export function simulateShipmentReceipt(
     }),
   };
 
-  const evaluation = recomputeNetworkState(nextScenario, policy, []);
+  const evaluation = recomputeNetworkState(nextScenario, policy, existingProposals);
   return {
     ok: true,
     evaluation,
@@ -110,6 +112,7 @@ export function advanceSimulationDate(
   scenario: ScenarioDataset,
   days = 1,
   policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
+  existingProposals: readonly TransferProposal[] = [],
 ): SimulationMutationResult {
   if (!Number.isInteger(days) || days < 1 || days > 90) {
     return { ok: false, message: 'Simulation advance must be an integer between 1 and 90 days.' };
@@ -129,7 +132,7 @@ export function advanceSimulationDate(
         const hasArrived = daysBetweenIsoDates(nextDate, receipt.expectedArrivalDate) <= 0;
         if (receipt.status === 'committed' && hasArrived) {
           const batchId = receipt.batchId ?? `ARR-${receipt.id}`;
-          const expiryDate = receipt.expiryDate ?? addDaysToIsoDate(nextDate, 90);
+          const expiryDate = receipt.expiryDate ?? null;
           if (!arrivedBatches.some((b) => b.id === batchId)) {
             arrivedBatches.push({
               id: batchId,
@@ -151,7 +154,7 @@ export function advanceSimulationDate(
     }),
   };
 
-  const evaluation = recomputeNetworkState(nextScenario, policy, []);
+  const evaluation = recomputeNetworkState(nextScenario, policy, existingProposals);
   return {
     ok: true,
     evaluation,
@@ -166,6 +169,7 @@ export function simulateConsumptionEvent(
   scenario: ScenarioDataset,
   input: SimulatedConsumptionInput,
   policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
+  existingProposals: readonly TransferProposal[] = [],
 ): SimulationMutationResult {
   if (!Number.isInteger(input.consumedUnits) || input.consumedUnits < 1 || input.consumedUnits > 100_000) {
     return { ok: false, message: 'Consumed units must be a positive integer.' };
@@ -178,8 +182,11 @@ export function simulateConsumptionEvent(
   }
 
   const usableSorted = record.batches
-    .map((batch) => ({ batch, daysUntilExpiry: daysBetweenIsoDates(scenario.referenceDate, batch.expiryDate) }))
-    .filter((b) => b.daysUntilExpiry > 0)
+    .map((batch) => ({
+      batch,
+      daysUntilExpiry: batch.expiryDate === null ? null : daysBetweenIsoDates(scenario.referenceDate, batch.expiryDate),
+    }))
+    .filter((b): b is { readonly batch: Batch; readonly daysUntilExpiry: number } => b.daysUntilExpiry !== null && b.daysUntilExpiry > 0)
     .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry || a.batch.id.localeCompare(b.batch.id));
 
   const usableTotal = usableSorted.reduce((s, b) => s + b.batch.quantityUnits, 0);
@@ -217,7 +224,7 @@ export function simulateConsumptionEvent(
     }),
   };
 
-  const evaluation = recomputeNetworkState(nextScenario, policy, []);
+  const evaluation = recomputeNetworkState(nextScenario, policy, existingProposals);
   return {
     ok: true,
     evaluation,
@@ -229,6 +236,7 @@ export function appendDemandObservation(
   scenario: ScenarioDataset,
   input: SimulatedDemandInput,
   policy: SupplyPolicyConfig = DEFAULT_SUPPLY_POLICY,
+  existingProposals: readonly TransferProposal[] = [],
 ): SimulationMutationResult {
   if (!Number.isFinite(input.observedDailyDemand) || input.observedDailyDemand < 0 || input.observedDailyDemand > 100_000) {
     return { ok: false, message: 'Observed daily demand must be a finite number between 0 and 100,000.' };
@@ -253,7 +261,7 @@ export function appendDemandObservation(
     ),
   };
 
-  const evaluation = recomputeNetworkState(nextScenario, policy, []);
+  const evaluation = recomputeNetworkState(nextScenario, policy, existingProposals);
   return {
     ok: true,
     evaluation,

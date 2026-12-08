@@ -47,14 +47,20 @@ function allocateForRecipient(
   readonly rejections: readonly CandidateRejection[];
   readonly diagnostic: RecipientRedistributionDiagnostic | null;
 } {
-  const committedTransferInbound = existingActiveProposals
-    .filter(
-      (p) =>
-        (p.status === 'approved' || p.status === 'dispatched') &&
-        p.targetFacilityId === recipient.facilityId &&
-        p.medicineId === recipient.medicineId,
-    )
-    .reduce((sum, p) => sum + p.transferUnits, 0);
+  const inTransitInbound = (scenario.inTransitTransfers ?? [])
+    .filter((t) => t.targetFacilityId === recipient.facilityId && t.medicineId === recipient.medicineId);
+  const inTransitIds = new Set(inTransitInbound.map((t) => t.id));
+  const committedTransferInbound =
+    inTransitInbound.reduce((sum, t) => sum + t.transferUnits, 0) +
+    existingActiveProposals
+      .filter(
+        (p) =>
+          (p.status === 'approved' || p.status === 'dispatched') &&
+          !inTransitIds.has(p.id) &&
+          p.targetFacilityId === recipient.facilityId &&
+          p.medicineId === recipient.medicineId,
+      )
+      .reduce((sum, p) => sum + p.transferUnits, 0);
 
   const targetStockUnits = Math.ceil(
     recipient.forecastDailyDemand * (targetMedicine.leadTimeDays + policy.redistributionTargetBufferDays),
@@ -92,7 +98,8 @@ function allocateForRecipient(
   eligibleOptions.sort(
     (a, b) =>
       b.scoreBreakdown.totalScore - a.scoreBreakdown.totalScore ||
-      a.batchState.daysUntilExpiry - b.batchState.daysUntilExpiry ||
+      (a.batchState.daysUntilExpiry ?? Number.POSITIVE_INFINITY) -
+        (b.batchState.daysUntilExpiry ?? Number.POSITIVE_INFINITY) ||
       a.route.transitHours - b.route.transitHours ||
       a.donor.facilityId.localeCompare(b.donor.facilityId) ||
       a.batchState.batch.id.localeCompare(b.batchState.batch.id),
@@ -182,7 +189,11 @@ export function generateRedistributionPlan(
   const facilityMap = new Map<string, Facility>(scenario.facilities.map((f) => [f.id, f]));
   const medicineMap = new Map<string, Medicine>(scenario.medicines.map((m) => [m.id, m]));
   const donorMap = buildDonorStates(scenario, stockouts, expirySummaries, policy, existingActiveProposals);
-  const { routeMap, routeCapacityRemaining } = buildRouteState(scenario.routes, existingActiveProposals);
+  const { routeMap, routeCapacityRemaining } = buildRouteState(
+    scenario.routes,
+    existingActiveProposals,
+    scenario.inTransitTransfers ?? [],
+  );
 
   const atRiskRecipients = stockouts
     .filter((s): s is Extract<StockoutResult, { state: 'forecasted' }> => s.state === 'forecasted' && s.isAtRisk)

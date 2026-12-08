@@ -2,6 +2,7 @@ import type {
   Batch,
   FacilityMedicineInventory,
   IncomingReceipt,
+  InTransitTransfer,
   ScenarioDataset,
   ValidationIssue,
   ValidationResult,
@@ -11,6 +12,7 @@ import {
   pushIssue,
   readBoolean,
   readBoundedString,
+  readFiniteNumber,
   readInteger,
   readIsoDate,
 } from './primitives';
@@ -43,7 +45,13 @@ function validateBatches(
     const id = readBoundedString(item, 'id', `${bp}.id`, 60, issues);
     const batchMedId = readBoundedString(item, 'medicineId', `${bp}.medicineId`, 40, issues);
     const quantityUnits = readInteger(item, 'quantityUnits', `${bp}.quantityUnits`, 0, 1_000_000, issues);
-    const expiryDate = readIsoDate(item, 'expiryDate', `${bp}.expiryDate`, issues);
+    let expiryDate: string | null | undefined;
+    if (item['expiryDate'] === null) {
+      expiryDate = null;
+    } else {
+      const parsedDate = readIsoDate(item, 'expiryDate', `${bp}.expiryDate`, issues);
+      expiryDate = parsedDate ?? undefined;
+    }
 
     if (id !== null) {
       if (facilityBatchIds.has(id)) pushIssue(issues, `${bp}.id`, `duplicate batch id '${id}' in facility`);
@@ -52,7 +60,7 @@ function validateBatches(
     if (batchMedId !== null && batchMedId !== medicineId) {
       pushIssue(issues, `${bp}.medicineId`, `batch medicineId '${batchMedId}' must match '${medicineId}'`);
     }
-    if (id !== null && batchMedId !== null && quantityUnits !== null && expiryDate !== null) {
+    if (id !== null && batchMedId !== null && quantityUnits !== null && expiryDate !== undefined) {
       batches.push({ id, medicineId: batchMedId, quantityUnits, expiryDate });
     }
   }
@@ -210,6 +218,84 @@ export function validateScenarioDataset(input: unknown): ValidationResult<Scenar
   const routes = validateRoutes(input['routes'], facilityIds, issues);
   const inventory = validateInventory(input['inventory'], facilityIds, medicineIds, issues);
 
+  const inTransitTransfers: InTransitTransfer[] = [];
+  if (input['inTransitTransfers'] !== undefined) {
+    const rawTransit = input['inTransitTransfers'];
+    if (!Array.isArray(rawTransit) || rawTransit.length > 200) {
+      pushIssue(issues, 'inTransitTransfers', 'must be an array of at most 200 items');
+    } else {
+      const seenIds = new Set<string>();
+      for (let i = 0; i < rawTransit.length; i += 1) {
+        const item = rawTransit[i];
+        const tp = `inTransitTransfers[${i}]`;
+        if (!isPlainRecord(item)) {
+          pushIssue(issues, tp, 'must be an object');
+          continue;
+        }
+        const tid = readBoundedString(item, 'id', `${tp}.id`, 160, issues);
+        const src = readBoundedString(item, 'sourceFacilityId', `${tp}.sourceFacilityId`, 40, issues);
+        const dst = readBoundedString(item, 'targetFacilityId', `${tp}.targetFacilityId`, 40, issues);
+        const med = readBoundedString(item, 'medicineId', `${tp}.medicineId`, 40, issues);
+        const batchId = readBoundedString(item, 'batchId', `${tp}.batchId`, 60, issues);
+        const batchExpiryDate = readIsoDate(item, 'batchExpiryDate', `${tp}.batchExpiryDate`, issues);
+        const transferUnits = readInteger(item, 'transferUnits', `${tp}.transferUnits`, 1, 1_000_000, issues);
+        const unit = readBoundedString(item, 'unit', `${tp}.unit`, 40, issues);
+        const transitHours = readFiniteNumber(item, 'transitHours', `${tp}.transitHours`, 0, 720, false, issues);
+        const handlingBufferHours = readFiniteNumber(item, 'handlingBufferHours', `${tp}.handlingBufferHours`, 0, 168, true, issues);
+        const effectiveDeliveryDays = readFiniteNumber(item, 'effectiveDeliveryDays', `${tp}.effectiveDeliveryDays`, 0, 90, true, issues);
+        const dispatchedDate = readIsoDate(item, 'dispatchedDate', `${tp}.dispatchedDate`, issues);
+        const expectedReadyDate = readIsoDate(item, 'expectedReadyDate', `${tp}.expectedReadyDate`, issues);
+        const transferCost = readFiniteNumber(item, 'transferCost', `${tp}.transferCost`, 0, 1_000_000, true, issues);
+
+        if (tid !== null) {
+          if (seenIds.has(tid)) pushIssue(issues, `${tp}.id`, `duplicate inTransitTransfer id '${tid}'`);
+          seenIds.add(tid);
+        }
+        if (src !== null && !facilityIds.has(src)) pushIssue(issues, `${tp}.sourceFacilityId`, `unknown facility '${src}'`);
+        if (dst !== null && !facilityIds.has(dst)) pushIssue(issues, `${tp}.targetFacilityId`, `unknown facility '${dst}'`);
+        if (src !== null && dst !== null && src === dst) pushIssue(issues, tp, 'source and target must differ');
+        if (med !== null && !medicineIds.has(med)) pushIssue(issues, `${tp}.medicineId`, `unknown medicine '${med}'`);
+        if (item['currency'] !== 'USD') pushIssue(issues, `${tp}.currency`, "must be 'USD'");
+
+        if (
+          tid !== null &&
+          src !== null &&
+          dst !== null &&
+          src !== dst &&
+          med !== null &&
+          batchId !== null &&
+          batchExpiryDate !== null &&
+          transferUnits !== null &&
+          unit !== null &&
+          transitHours !== null &&
+          handlingBufferHours !== null &&
+          effectiveDeliveryDays !== null &&
+          dispatchedDate !== null &&
+          expectedReadyDate !== null &&
+          transferCost !== null
+        ) {
+          inTransitTransfers.push({
+            id: tid,
+            sourceFacilityId: src,
+            targetFacilityId: dst,
+            medicineId: med,
+            batchId,
+            batchExpiryDate,
+            transferUnits,
+            unit,
+            transitHours,
+            handlingBufferHours,
+            effectiveDeliveryDays,
+            dispatchedDate,
+            expectedReadyDate,
+            transferCost,
+            currency: 'USD',
+          });
+        }
+      }
+    }
+  }
+
   if (
     issues.length > 0 ||
     id === null ||
@@ -238,6 +324,7 @@ export function validateScenarioDataset(input: unknown): ValidationResult<Scenar
       medicines,
       routes,
       inventory,
+      ...(inTransitTransfers.length > 0 ? { inTransitTransfers } : {}),
     },
   };
 }
